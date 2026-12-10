@@ -7,7 +7,8 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.bubu.agentworkspace.ai.adapter.AgentAdapter
+import com.bubu.agentworkspace.data.local.dao.AgentDao
+import com.bubu.agentworkspace.di.AdapterRegistry
 import com.bubu.agentworkspace.domain.usecase.KeepAliveUseCase
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -43,16 +44,22 @@ class OrchestratorService : Service() {
         const val ACTION_STOP = "com.bubu.agentworkspace.STOP_ORCHESTRATOR"
     }
 
-    // Injected by Hilt (di/AppModule). The adapters map is empty until
-    // agents are registered and their Keystore-backed adapters are built.
+    // Injected by Hilt (di/AppModule). NOTE (11 Des 2026, run 6): do NOT
+    // inject Map<String, AgentAdapter> or a suspend lambda here — Kotlin
+    // wildcards make Dagger miss the SingletonC binding in ServiceC
+    // ("MissingBinding Map<String, ? extends AgentAdapter>" /
+    // "Function3 ... cannot be provided"). Inject the concrete
+    // AdapterRegistry and AgentDao instead; the adapters map is empty
+    // until agents are registered and their Keystore-backed adapters
+    // are built.
     @Inject
     lateinit var keepAliveUseCase: KeepAliveUseCase
 
     @Inject
-    lateinit var adapters: Map<String, AgentAdapter>
+    lateinit var adapterRegistry: AdapterRegistry
 
     @Inject
-    lateinit var onLastSeen: suspend (String, Long) -> Unit
+    lateinit var agentDao: AgentDao
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val tickMillis: Long = 60_000L // re-check enabled agents every minute
@@ -78,8 +85,8 @@ class OrchestratorService : Service() {
     }
 
     private suspend fun runHeartbeatTick() {
-        if (!::keepAliveUseCase.isInitialized || !::adapters.isInitialized) return
-        for ((agentId, adapter) in adapters) {
+        if (!::keepAliveUseCase.isInitialized || !::adapterRegistry.isInitialized) return
+        for ((agentId, adapter) in adapterRegistry.adapters) {
             val interval = keepAliveUseCase.intervalFor(agentId)
             if (interval <= 0) continue
             // Coarse scheduling: ping on ticks whose minute is a multiple
@@ -88,7 +95,7 @@ class OrchestratorService : Service() {
             val minute = (System.currentTimeMillis() / 60_000L) % 60
             if (minute % interval != 0L) continue
             keepAliveUseCase.heartbeat(adapter) { id, at ->
-                if (::onLastSeen.isInitialized) onLastSeen(id, at)
+                agentDao.updateLastSeen(id, at)
             }
         }
     }

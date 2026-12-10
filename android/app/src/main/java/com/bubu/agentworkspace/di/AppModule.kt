@@ -110,11 +110,6 @@ object AppModule {
     @Singleton
     fun provideAdapterRegistry(): AdapterRegistry = AdapterRegistry()
 
-    /** The orchestrator's adapter map is the registry's map (empty until agents are registered). */
-    @Provides
-    @Singleton
-    fun provideAdapters(registry: AdapterRegistry): Map<String, AgentAdapter> = registry.adapters
-
     @Provides
     @Singleton
     fun provideBroadcastUseCase(
@@ -126,11 +121,6 @@ object AppModule {
         usageRecorder = usageRecorder,
         adapterFor = { agentId -> registry.adapters[agentId] },
     )
-
-    @Provides
-    @Singleton
-    fun provideOnLastSeen(agentDao: AgentDao): suspend (String, Long) -> Unit =
-        { agentId, atMillis -> agentDao.updateLastSeen(agentId, atMillis) }
 
     /**
      * Queue job runner (Solo). Fail-closed placeholder: no per-agent adapter
