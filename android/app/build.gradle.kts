@@ -74,6 +74,12 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    // NOTE (11 Des 2026, run 4): Theme.Material3.DayNight.NoActionBar
+    // dan attr colorPrimary BUKAN dari compose-material3 — keduanya
+    // dari library View-system Material Components. Tanpa ini AAPT2
+    // gagal: "resource style/Theme.Material3.DayNight.NoActionBar
+    // not found" + "attr/colorPrimary not found".
+    implementation("com.google.android.material:material:1.12.0")
     // Icons.Filled.* used by MainActivity bottom nav
     implementation("androidx.compose.material:material-icons-extended:1.7.0")
     implementation("androidx.navigation:navigation-compose:2.7.7")
