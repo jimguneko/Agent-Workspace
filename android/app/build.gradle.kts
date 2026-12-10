@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.dagger.hilt.android")
     id("com.google.devtools.ksp")
 }
@@ -52,9 +53,8 @@ android {
     buildFeatures {
         compose = true
     }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.7.1"
-    }
+    // composeOptions dihapus: plugin compose Kotlin 2.0 mengatur
+    // versi compiler-nya sendiri, nilai lama 1.7.1 tidak dipakai lagi.
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
