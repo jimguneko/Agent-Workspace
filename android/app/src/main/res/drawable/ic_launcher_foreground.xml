@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Simple "A" mark for Agent Workspace, white on the brand-blue background. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,22 L82,86 L70,86 L64,70 L44,70 L38,86 L26,86 Z M54,44 L60,58 L48,58 Z" />
+</vector>

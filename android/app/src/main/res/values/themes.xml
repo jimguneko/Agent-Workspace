@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Design by Jimmy x Muse -->
+    <style name="Theme.AgentWorkspace" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand_blue</item>
+        <item name="colorPrimaryContainer">@color/brand_blue_container</item>
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

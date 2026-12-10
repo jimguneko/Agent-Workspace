@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="broadcast_title">Broadcast to agents</string>
+    <string name="broadcast_send">Send broadcast</string>
+    <string name="broadcast_hint">Sends the same message to each selected agent. One agent failing does not stop the others.</string>
+    <string name="monitor_title">Monitor</string>
+    <string name="session_title">Session</string>
+    <string name="keep_alive_global">Keep-alive (global)</string>
+    <string name="keep_alive_battery_warning">Battery warning: keep-alive keeps a foreground service running and uses battery and data. The service stays visible in notifications.</string>
+    <string name="keep_alive_off">Keep-alive is off (default). Sessions may time out when idle.</string>
+    <string name="keep_alive_interval">Heartbeat interval</string>
+</resources>

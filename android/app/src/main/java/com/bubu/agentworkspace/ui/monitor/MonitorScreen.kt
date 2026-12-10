@@ -1,0 +1,100 @@
+package com.bubu.agentworkspace.ui.monitor
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.bubu.agentworkspace.domain.model.MonitorSummary
+import com.bubu.agentworkspace.domain.model.UsageRange
+import java.text.NumberFormat
+import java.util.concurrent.TimeUnit
+
+/** Formats a quota-reset countdown, e.g. "resets in 2h 14m". Null when unknown. */
+fun quotaResetCountdown(resetsAtMillis: Long?, nowMillis: Long = System.currentTimeMillis()): String? {
+    if (resetsAtMillis == null) return null
+    val remaining = resetsAtMillis - nowMillis
+    if (remaining <= 0) return "resetting…"
+    val hours = TimeUnit.MILLISECONDS.toHours(remaining)
+    val minutes = TimeUnit.MILLISECONDS.toMinutes(remaining) % 60
+    return if (hours > 0) "resets in ${hours}h ${minutes}m" else "resets in ${minutes}m"
+}
+
+@Composable
+fun MonitorScreen(viewModel: MonitorViewModel, roomId: String, modifier: Modifier = Modifier) {
+    val state by viewModel.state.collectAsState()
+    val range by viewModel.range.collectAsState()
+    Column(modifier.padding(16.dp)) {
+        Text("Monitor", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (r in UsageRange.entries) {
+                FilterChip(
+                    selected = range == r,
+                    onClick = { viewModel.setRange(r, roomId) },
+                    label = { Text(when (r) { UsageRange.TODAY -> "Today"; UsageRange.LAST_7_DAYS -> "7 days"; UsageRange.LAST_30_DAYS -> "30 days" }) },
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        when (val s = state) {
+            MonitorUiState.Loading -> CircularProgressIndicator()
+            is MonitorUiState.Error -> Text("Could not load usage: ${s.message}")
+            is MonitorUiState.Ready -> {
+                Text("Total tokens: ${NumberFormat.getInstance().format(s.monitor.totalTokens)}  •  Messages: ${s.monitor.totalMessages}  •  Errors: ${s.monitor.totalErrors}")
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(s.monitor.agents) { summary -> AgentUsageCard(summary) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AgentUsageCard(summary: MonitorSummary) {
+    val usage = summary.usage
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${summary.agentName} (${summary.provider})", style = MaterialTheme.typography.titleMedium)
+                Text(summary.status.name, style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.height(6.dp))
+            // Compact quota progress bar (Diehao-style) + reset countdown.
+            summary.quotaLimit?.let { limit ->
+                val fraction = summary.quotaUsed.toFloat() / limit.coerceAtLeast(1)
+                LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Text(
+                    "Quota ${summary.quotaUsed} / $limit" +
+                        (quotaResetCountdown(summary.quotaResetsAtMillis)?.let { " • $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            Text(
+                "Tokens ${NumberFormat.getInstance().format(usage.totalTokens)} " +
+                    "(in ${usage.tokensIn} / out ${usage.tokensOut}) • " +
+                    "Messages ${usage.messagesSent + usage.messagesReceived} • " +
+                    "API calls ${usage.apiCalls} • Errors ${usage.errors} • " +
+                    "Avg response ${usage.avgResponseMillis} ms",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}

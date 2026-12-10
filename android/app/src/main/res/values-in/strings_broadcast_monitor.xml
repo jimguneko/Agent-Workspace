@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="broadcast_title">Siaran ke agen</string>
+    <string name="broadcast_send">Kirim siaran</string>
+    <string name="broadcast_hint">Mengirim pesan yang sama ke setiap agen yang dipilih. Kegagalan satu agen tidak menghentikan yang lain.</string>
+    <string name="monitor_title">Monitor</string>
+    <string name="session_title">Sesi</string>
+    <string name="keep_alive_global">Jaga tetap hidup (global)</string>
+    <string name="keep_alive_battery_warning">Peringatan baterai: keep-alive menjalankan foreground service dan memakai baterai serta data. Layanan tetap terlihat di notifikasi.</string>
+    <string name="keep_alive_off">Keep-alive mati (bawaan). Sesi bisa kedaluwarsa saat idle.</string>
+    <string name="keep_alive_interval">Interval heartbeat</string>
+</resources>

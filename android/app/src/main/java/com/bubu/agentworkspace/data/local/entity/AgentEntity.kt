@@ -1,0 +1,52 @@
+package com.bubu.agentworkspace.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+/**
+ * Minimal parent tables referenced by the Broadcast / Monitor / Keep-Alive
+ * entities below. Full Agent/Room/User fields live in their own modules;
+ * these columns are the ones this feature set depends on (id + FK targets).
+ * Keep-Alive state is stored in [AgentSettingsEntity], not here, so a
+ * settings change never rewrites the agent row.
+ */
+@Entity(tableName = "agents")
+data class AgentEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val emailOrId: String,
+    val provider: String, // Provider.name
+    val status: String = "OFFLINE", // AgentStatus.name
+    val quotaLimit: Long? = null,
+    val quotaUsed: Long = 0,
+    val quotaResetsAtMillis: Long? = null,
+    val lastSeenAtMillis: Long? = null,
+    /** KontenHub §2.3: self-approve is OFF by default (4-eyes rule). */
+    val canSelfApprove: Boolean = false,
+    /** Webhook URL for agent events (https only); the webhook secret is never stored here. */
+    val webhookUrl: String? = null,
+)
+
+@Entity(tableName = "rooms")
+data class RoomEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    /** Room PIN hash (Argon2) lives on the server / in secure storage — never here. */
+    val requireApproval: Boolean = false,
+    /** Office channels (docs/04 §1.1): a channel IS a Room. */
+    val channelType: String = "GENERAL", // ChannelType.name
+    val isDm: Boolean = false,
+    /** @ai target for this room; null = fall back to the Moderator agent. */
+    val coManagerAgentId: String? = null,
+    /** Morning briefing (docs/04 §3). */
+    val briefingEnabled: Boolean = false,
+    /** HH:mm WIB (Asia/Jakarta). Default 08:00. */
+    val briefingTimeWib: String = "08:00",
+)
+
+@Entity(tableName = "users")
+data class UserEntity(
+    @PrimaryKey val id: String,
+    val displayName: String,
+    val role: String, // Role.name: ADMIN / MEMBER / REVIEWER / MODERATOR
+)

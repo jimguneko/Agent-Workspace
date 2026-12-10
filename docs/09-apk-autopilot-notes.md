@@ -1,0 +1,165 @@
+# APK Autopilot Notes — 11 Des 2026 ~01:00 WIB
+
+Perintah Master: "ok autopilot jalan, kerjakan sampai jadi apknya".
+Hasil: semua blocker build di `docs/07-github-build-readiness.md` selesai
+diperbaiki dan diverifikasi sebisanya di VM ini. **APK belum ada** — yang
+menghalangi tinggal token GitHub untuk push + build pertama di Actions.
+
+## 1. File yang diubah / dibuat (Android)
+
+- `android/app/build.gradle.kts`
+  - `androidx.work:work-runtime-ktx:2.9.0` + `androidx.hilt:hilt-workmanager:1.2.0`
+  - **Bonus (bug yang ditemukan saat cross-check):**
+    `androidx.compose.material:material-icons-extended:1.7.0` (dipakai
+    `Icons.Filled.*` di MainActivity) dan
+    `androidx.hilt:hilt-navigation-compose:1.2.0` (dipakai `hiltViewModel()`)
+    — keduanya sebelumnya tidak ada, build pasti gagal tanpanya.
+- `android/app/src/main/java/com/bubu/agentworkspace/data/local/entity/AgentEntity.kt`
+  - `RoomEntity`: `channelType` (default `"GENERAL"`), `isDm`,
+    `coManagerAgentId`, `briefingEnabled`, `briefingTimeWib` (default `"08:00"`);
+    `AgentEntity`: `canSelfApprove` (default `false`), `webhookUrl`.
+- `.../data/local/dao/AgentDao.kt` (baru) — `AgentDao`, `RoomDao`, `UserDao`.
+- `.../data/local/AppDatabase.kt` (ditulis ulang) — **v2, 15 entity, 12 DAO**,
+  `MIGRATION_1_2` eksplisit (ALTER rooms/agents + CREATE TABLE untuk
+  messages, tickets, ticket_approvers, room_approvers, job_queue,
+  knowledge_entries, briefing_schedules, message_acks + indeks).
+  Tanpa destructive fallback.
+- `.../data/local/dao/OfficeDao.kt` — `TicketDao.pendingCount()`
+  (REVIEW + BLOCKED, semua room, untuk banner Dashboard) dan
+  `forAssignee(agentId)`.
+- `.../di/AppModule.kt` (baru) — Hilt module: AppDatabase (+MIGRATION_1_2),
+  semua DAO, DataStore `app_settings` + `KeepAliveGlobalStore` (default OFF),
+  `KeepAliveUseCase`, `MonitorUseCase`, `RoomUsageRecorder`,
+  `AdapterRegistry` (map adapter per-agent, kosong sampai agent didaftarkan),
+  `BroadcastUseCase`, `onLastSeen`, `JobRunner` fail-closed (`"no_adapter"`).
+- `.../AgentWorkspaceApp.kt` (baru) — `@HiltAndroidApp`, WorkManager
+  `Configuration.Provider` (`HiltWorkerFactory`).
+- `.../service/OrchestratorService.kt` — `@AndroidEntryPoint`, inject
+  `keepAliveUseCase`, `adapters`, `onLastSeen`.
+- `.../service/QueueWorker.kt` — `@HiltWorker` + `@AssistedInject` (DAO + JobRunner).
+- `.../service/BriefingWorker.kt` (ditulis ulang) — `@HiltWorker`, `doWork()`
+  nyata: baca jadwal, cek `shouldRunToday`, bangun briefing deterministik
+  via `BriefingUseCase`, simpan sebagai pesan sistem, update `lastRunAtMillis`.
+  `recentAuditLines` dikirim kosong dengan jujur — belum ada tabel audit Solo.
+- `.../ui/monitor/MonitorViewModel.kt` — `@HiltViewModel`, inject
+  `MonitorUseCase` + `AgentDao` (ganti lambda `agentsProvider` yang tidak
+  bisa di-inject; Remote MonitorApi jadi follow-up).
+- `.../ui/office/OfficeViewModel.kt` — `@HiltViewModel` + `@Inject`,
+  tambah `RoomDao`, `init` memuat channel dari Room (sidebar tidak kosong).
+- `.../ui/agent/AgentDetailViewModel.kt` — `@HiltViewModel` + `@Inject`.
+- `.../domain/usecase/KeepAliveUseCase.kt` — `globalEnabled()` /
+  `globalIntervalMinutes()` diekspos untuk layar Session.
+- `.../MainActivity.kt` (baru) — `@AndroidEntryPoint`, bottom nav:
+  Dashboard / Office / Monitor / Session + route agent detail.
+  Office: `members = emptyList()` (belum ada DAO member Solo — mention
+  yang tidak dikenal tetap teks biasa, tidak diada-adakan). File attach /
+  attach ticket: snackbar "next iteration" (jujur stub). Token agent:
+  snackbar "Remote-mode only".
+- `.../ui/dashboard/DashboardViewModel.kt` (baru) — agent dari `AgentDao`,
+  batas **10 slot**, `addAgent` (nama + email/ID + provider dropdown),
+  `deleteAgent`, `refresh()` (pending count), pesan status.
+- `.../ui/dashboard/DashboardScreen.kt` (baru) — `"x/10 accounts"`,
+  tombol Refresh + Add Account (dialog + dropdown provider), banner
+  `"$pendingCount tasks waiting for an agent"`, kartu agent (inisial
+  avatar, nama, email/ID, status, quota bar), Open / Edit / Delete /
+  Logout Session per agent (Edit membuka layar detail — permukaan edit
+  MVP; Delete pakai dialog konfirmasi).
+- `android/app/src/main/res/values/themes.xml` (baru) —
+  `Theme.AgentWorkspace`, parent `Theme.Material3.DayNight.NoActionBar`.
+- `android/app/src/main/res/values/colors.xml` (baru) — brand blue `#1B6EF3`.
+- `android/app/src/main/res/drawable/ic_launcher_foreground.xml` (baru) —
+  mark "A" putih; `res/mipmap-anydpi-v26/ic_launcher.xml` +
+  `ic_launcher_round.xml` (adaptive icon).
+- `android/app/proguard-rules.pro` (baru) — minimal (minify OFF di MVP).
+- `android/app/src/main/AndroidManifest.xml` — hapus default WorkManager
+  initializer (`androidx.startup.InitializationProvider`,
+  `tools:node="remove"`) supaya `AgentWorkspaceApp` yang dipakai.
+
+## 2. File yang diubah / dibuat (Backend)
+
+- `backend/app/main.py` (ditulis ulang) — wiring lengkap:
+  - Office router terdaftar via `register_office_routers(app)` (**17 route**).
+  - Async session factory dari `DATABASE_URL` env (default SQLite
+    `sqlite+aiosqlite:///./agent_workspace.db`; Postgres bila di-set).
+  - Sync session untuk router lama (broadcasts/monitor/heartbeat) via
+    `dependency_overrides` — placeholder `get_db` mereka tidak pernah
+    dipanggil lewat entrypoint ini.
+  - Token verifier: token `aw_...` dicek ke tabel `agent_tokens`
+    (Argon2, revoked ditolak, `last_used_at` di-update); token manusia
+    dari env `AW_HUMAN_TOKENS` (JSON, dev/MVP — ganti auth service
+    sebelum produksi). Tanpa token → 401, default-deny.
+  - Event emitter: log (WebSocket hub `app/ws` jadi follow-up).
+  - Queue worker jalan sekali di lifespan, `run_job` fail-closed
+    (`"no_adapter"` — job retry lalu ticket BLOCKED, tidak pernah
+    sukses diam-diam).
+  - Lifespan: `create_all` untuk SQLite dev (Postgres pakai migrasi SQL).
+- `backend/app/core/security.py` — `get_current_user` meng-await verifier
+  bila hasilnya awaitable (verifier baru di `main.py` adalah async).
+- `backend/app/models/core.py` (baru) — **model `User`, `Agent`, `Room`**.
+  Ketiganya dirujuk FK (`broadcasts.sender_id`, `tickets.created_by_id`,
+  `agent_tokens.agent_id`, `tickets.room_id`, `messages.room_id`) tapi
+  **tidak pernah ada modelnya** — `create_all` gagal
+  `NoReferencedTableError`. Minimal, kolom selaras `AgentEntity`/`RoomEntity`.
+- `backend/app/models/office.py` — 2 kolom `ARRAY(String)` diberi
+  `.with_variant(JSON, "sqlite")` supaya `create_all` jalan di SQLite dev
+  (Postgres tetap pakai ARRAY).
+- `database/migrations/003_core_tables.sql` (baru) — CREATE TABLE
+  users/agents/rooms untuk deploy Postgres.
+- `backend/requirements.txt` (baru) — fastapi, uvicorn[standard],
+  sqlalchemy[asyncio], pydantic, argon2-cffi, httpx, aiosqlite, asyncpg,
+  psycopg2-binary.
+- `backend/tests/test_main_wiring.py` (baru) — 7 test wiring (lihat §3).
+
+## 3. Verifikasi yang dijalankan (VM ini, 11 Des 2026 ~01:00 WIB)
+
+- `python3 -m py_compile` semua file `backend/app/**` — **OK**.
+- `python -m unittest discover -s backend/tests -v` (venv `/tmp/aw-test-venv`,
+  fastapi + sqlalchemy[asyncio] + pydantic + argon2-cffi + httpx + aiosqlite):
+  **20 test OK (0.55 dtk)** — 13 office rules + 7 wiring baru:
+  `/health` 200; office router 17 route; 5 endpoint proteksi → 401 tanpa
+  token; token salah → 401; token agent tak dikenal → 401; token manusia
+  → `GET /api/v1/knowledge` 200 `[]`; token manusia ke `/api/v1/agent/inbox` → 403.
+- `python3 backend/tests/test_broadcast_monitor_keepalive.py` — **8/8 PASS**.
+- **Total backend: 28 test lolos.**
+- Gradle/Kotlin: cross-check manual semua referensi silang
+  (ViewModel ↔ Screen ↔ DAO ↔ AppModule ↔ entity) — cocok; 2 dependensi
+  hilang ditemukan dan ditambah (icons + hilt-navigation-compose).
+
+## 4. Yang TIDAK terverifikasi (jujur)
+
+- **Kotlin tidak pernah dikompilasi di VM ini** — tidak ada Android SDK,
+  Gradle, atau kotlinc. Bukti pertama yang sah adalah GitHub Actions
+  setelah push.
+- **APK belum ada** — butuh push + Actions hijau.
+- **Tidak ada Gradle wrapper** di repo — workflow pakai `gradle` dari
+  `gradle/actions/setup-gradle@v3`, jadi tidak butuh wrapper.
+- WebSocket hub (`app/ws`) belum ada — event hanya di-log.
+- `AW_HUMAN_TOKENS` adalah seam dev — token issuance sungguhan
+  (login Room PIN + Argon2 + lockout 5/15 menit) masih follow-up.
+- Per-agent adapter dispatch (Solo + Remote) belum dipasang — queue
+  worker dan Broadcast Remote sengaja fail-closed (`"no_adapter"` /
+  `failed` per recipient).
+- Solo briefing exact-alarm + Remote MonitorApi + file attach /
+  attach ticket di Office + permukaan edit agent — follow-up.
+
+## 5. Yang masih menghalangi APK
+
+1. **Token GitHub belum masuk ke Muse.** PAT `Agent-Workspace-push`
+   (akun switchchange, habis 11 Mar 2027) dibuat di browser; nilainya
+   tidak pernah ditampilkan ke Muse dan tidak ada di file/chat/memory
+   mana pun. Tanpa token, push tidak bisa jalan — dan push tidak boleh
+   dipalsukan. Langkah persisnya di `docs/PUSH-CHECKLIST.md`.
+   Status lokal: repo **belum** `git init` / commit — sengaja menunggu token.
+2. **Build pertama di GitHub Actions** — setelah push, lihat tab Actions;
+   kalau merah, hampir pasti error kompilasi Kotlin (lihat §4).
+
+## 6. Keamanan (kebijakan signing key, docs/06)
+
+- Keystore release **BELUM dibuat** — sengaja, Debug tidak butuhnya.
+  Begitu dibuat untuk v1, keystore yang SAMA dipakai v2/v3 selamanya,
+  tidak pernah regenerate, tidak pernah masuk Git (`.gitignore` sudah
+  mengecualikan `*.keystore` / `*.jks` / `keystore.properties` / `.env` /
+  `*.apk`), password tidak pernah dicatat.
+- Tidak ada token/password di file, memory, atau chat mana pun dalam
+  pekerjaan ini (satu-satunya token yang disebut hanyalah nama +
+  metadata PAT; nilainya tidak diketahui Muse).
