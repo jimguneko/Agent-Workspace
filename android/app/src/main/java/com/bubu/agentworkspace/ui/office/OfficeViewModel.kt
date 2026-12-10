@@ -11,6 +11,7 @@ import com.bubu.agentworkspace.data.local.entity.MessageEntity
 import com.bubu.agentworkspace.data.local.entity.TicketEntity
 import com.bubu.agentworkspace.domain.model.ChannelType
 import com.bubu.agentworkspace.domain.model.ChatMessage
+import com.bubu.agentworkspace.domain.model.AttachmentKind
 import com.bubu.agentworkspace.domain.model.ComposerAttachment
 import com.bubu.agentworkspace.domain.model.OfficeChannel
 import com.bubu.agentworkspace.domain.model.Role
@@ -131,7 +132,7 @@ class OfficeViewModel @Inject constructor(
         val trimmed = body.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
         val oversized = attachments.firstOrNull {
-            it.kind == ComposerAttachment.AttachmentKind.FILE &&
+            it.kind == AttachmentKind.FILE &&
                 (it.sizeBytes ?: 0) > ComposerAttachment.MAX_FILE_BYTES
         }
         if (oversized != null) {
