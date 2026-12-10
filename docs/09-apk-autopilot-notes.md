@@ -142,16 +142,23 @@ menghalangi tinggal token GitHub untuk push + build pertama di Actions.
 - Solo briefing exact-alarm + Remote MonitorApi + file attach /
   attach ticket di Office + permukaan edit agent — follow-up.
 
-## 5. Yang masih menghalangi APK
+## 5. Push + Actions (update 11 Des 2026 ~00:49 WIB)
 
-1. **Token GitHub belum masuk ke Muse.** PAT `Agent-Workspace-push`
-   (akun switchchange, habis 11 Mar 2027) dibuat di browser; nilainya
-   tidak pernah ditampilkan ke Muse dan tidak ada di file/chat/memory
-   mana pun. Tanpa token, push tidak bisa jalan — dan push tidak boleh
-   dipalsukan. Langkah persisnya di `docs/PUSH-CHECKLIST.md`.
-   Status lokal: repo **belum** `git init` / commit — sengaja menunggu token.
-2. **Build pertama di GitHub Actions** — setelah push, lihat tab Actions;
-   kalau merah, hampir pasti error kompilasi Kotlin (lihat §4).
+1. **Token MASUK 11 Des ~00:46 WIB** via Secure Vault (`custom.github`,
+   fine-grained PAT, akun switchchange terverifikasi via `GET /user`).
+   Konektor doc: `~/workspace/custom-connectors/custom.github/CONNECTOR.md`,
+   helper: `~/workspace/custom-connectors/custom.github/bin/github_api.py`.
+2. **Push PERTAMA GAGAL 409** — GitHub API menolak buat blob di repo
+   kosong. Perbaikan: commit awal via Contents API (`README.md`,
+   commit eb5e17cc), lalu push_tree berhasil.
+3. **Push BERHASIL 11 Des ~00:48 WIB:** 111 file, commit
+   `9eee39aff339480fa99db8415bbae212ca0974ef`, branch `main`,
+   https://github.com/switchchange/Agent-Workspace
+4. **Actions run 1 GAGAL (14 detik):**
+   https://github.com/switchchange/Agent-Workspace/actions/runs/48608675905
+   — step "Set up Android SDK" (`android-actions/setup-android@v3`)
+   failure, step Build/Upload ter-skip. Bukan (belum) error Kotlin.
+   Log sedang dibaca lewat browser untuk pesan error persisnya.
 
 ## 6. Keamanan (kebijakan signing key, docs/06)
 

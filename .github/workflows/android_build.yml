@@ -33,9 +33,10 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # NOTE (11 Des 2026): android-actions/setup-android@v3 REMOVED.
+      # It runs `sdkmanager tools` and fails: "Failed to find package
+      # 'tools'" (package removed from the SDK). ubuntu-latest already
+      # ships a full Android SDK, so Gradle uses ANDROID_HOME as-is.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
 
