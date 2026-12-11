@@ -25,6 +25,14 @@ data class AgentEntity(
     val canSelfApprove: Boolean = false,
     /** Webhook URL for agent events (https only); the webhook secret is never stored here. */
     val webhookUrl: String? = null,
+    /** Custom avatar per slot (docs/03 §5): app-private file path, e.g. files/avatars/<id>.jpg. Null = initials fallback. */
+    val avatarUri: String? = null,
+    /** Per-agent role prompt (docs/03 §7.4, docs/04 §1.2): prepended to adapter prompts via PromptBuilder. */
+    val rolePrompt: String = "",
+    /** Manual proxy per account (docs/03 §7.6). Host/port/username only — the password is write-only in the Keystore (ApiKeyStore proxy secret), never in Room, never logged, never returned by any GET. */
+    val proxyHost: String? = null,
+    val proxyPort: Int? = null,
+    val proxyUsername: String? = null,
 )
 
 @Entity(tableName = "rooms")

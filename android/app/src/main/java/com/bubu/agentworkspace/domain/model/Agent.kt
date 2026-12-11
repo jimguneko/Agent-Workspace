@@ -14,6 +14,12 @@ data class Agent(
     val provider: Provider,
     val status: AgentStatus = AgentStatus.OFFLINE,
     val avatarUri: String? = null,
+    /** Per-agent role prompt (Group C item 9): prepended to adapter prompts via PromptBuilder. */
+    val rolePrompt: String = "",
+    /** Manual proxy (Group C item 14): host/port/username only. The password is write-only in the Keystore. */
+    val proxyHost: String? = null,
+    val proxyPort: Int? = null,
+    val proxyUsername: String? = null,
     /** Quota: messages/tokens allowed in the current window, null = unlimited/unknown. */
     val quotaLimit: Long? = null,
     val quotaUsed: Long = 0,

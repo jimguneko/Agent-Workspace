@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_office">Office</string>
+    <string name="nav_monitor">Monitor</string>
+    <string name="nav_session">Session</string>
+    <string name="nav_settings">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_indonesian">Bahasa Indonesia</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_note">Applies without restarting the app. Only the Settings screen and navigation are translated in this version; other screens stay in English for now.</string>
+    <string name="settings_mode">Mode</string>
+    <string name="settings_mode_solo">Solo mode (on this device)</string>
+    <string name="settings_mode_remote_not_configured">Remote (Tailscale): not configured. Remote mode is a follow-up; Solo is the only working mode.</string>
+    <string name="settings_room">Room ID + PIN</string>
+    <string name="settings_room_not_set_up">Not set up yet — there is no Room join flow in this version.</string>
+    <string name="settings_notebook">Global Notebook</string>
+    <string name="settings_notebook_blurb">Shared Markdown notes for all rooms. AI may append only when \"AI append\" is on; rewrite and delete need your confirmation.</string>
+    <string name="settings_notebook_ai_append_default">AI append allowed by default for new notes</string>
+    <string name="settings_open_notebook">Open Notebook</string>
+    <string name="settings_skills">Skills &amp; Role Prompts</string>
+    <string name="settings_skills_blurb">Shared prompt templates (never code, never credentials) and per-agent role prompts.</string>
+    <string name="settings_open_skills">Open Skills</string>
+    <string name="settings_network">Network</string>
+    <string name="settings_network_blurb">Check the public IP (through an agent proxy when one is set) and VPN status. VPN is a placeholder — no tunnel is created.</string>
+    <string name="settings_open_network">Open Network</string>
+    <string name="settings_briefing">Morning briefing</string>
+    <string name="settings_briefing_blurb">One schedule per room (HH:mm WIB). The briefing itself is built by the existing BriefingUseCase.</string>
+    <string name="settings_briefing_no_rooms">No rooms yet — create a channel in Office first.</string>
+    <string name="settings_app_lock">App Lock</string>
+    <string name="settings_app_lock_blurb">The App Lock toggle lives on the Session screen — it is not duplicated here.</string>
+    <string name="settings_open_session">Open Session</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_version">Agent Workspace v1.2.0</string>
+</resources>

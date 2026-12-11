@@ -15,7 +15,8 @@ import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
 import com.bubu.agentworkspace.data.local.dao.PollDao
-import com.bubu.agentworkspace.data.local.dao.RoomDao
+import com.bubu.agentworkspace.data.local.dao.SkillDao
+import com.bubu.agentworkspace.data.local.entity.AgentSkillCrossRef
 import com.bubu.agentworkspace.data.local.dao.TicketApproverDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.data.local.dao.UserDao
@@ -36,6 +37,7 @@ import com.bubu.agentworkspace.data.local.entity.PollEntity
 import com.bubu.agentworkspace.data.local.entity.PollVoteEntity
 import com.bubu.agentworkspace.data.local.entity.RoomApproverEntity
 import com.bubu.agentworkspace.data.local.entity.RoomEntity
+import com.bubu.agentworkspace.data.local.entity.SkillEntity
 import com.bubu.agentworkspace.data.local.entity.TicketApproverEntity
 import com.bubu.agentworkspace.data.local.entity.TicketEntity
 import com.bubu.agentworkspace.data.local.entity.UserEntity
@@ -51,6 +53,8 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
  *     live in Android Keystore.
  * v4: Collaboration runs + steps (docs/13, Group B item 5).
  * v5: Polls + poll votes (docs/13, Group B item 11).
+ * v6: Group C — agent avatarUri / rolePrompt / proxy columns
+ *     (items 17, 9, 14) + skills + agent_skills tables (item 9).
  *
  * The migration is explicit (no destructive fallback): user data must
  * survive an update, same as the APK signing key must survive (docs/06).
@@ -77,8 +81,10 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
         CollaborationStepEntity::class,
         PollEntity::class,
         PollVoteEntity::class,
+        SkillEntity::class,
+        AgentSkillCrossRef::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -97,6 +103,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun auditLogDao(): AuditLogDao
     abstract fun collaborationDao(): CollaborationDao
     abstract fun pollDao(): PollDao
+    abstract fun skillDao(): SkillDao
 
     companion object {
         const val DATABASE_NAME = "agent_workspace.db"
@@ -263,6 +270,35 @@ abstract class AppDatabase : RoomDatabase() {
                         "FOREIGN KEY(`pollId`) REFERENCES `polls`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_poll_votes_pollId` ON `poll_votes` (`pollId`)")
+            }
+        }
+
+        /** v5 -> v6: Group C — agent avatar / role prompt / proxy columns + skills tables. */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN avatarUri TEXT")
+                db.execSQL("ALTER TABLE agents ADD COLUMN rolePrompt TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN proxyHost TEXT")
+                db.execSQL("ALTER TABLE agents ADD COLUMN proxyPort INTEGER")
+                db.execSQL("ALTER TABLE agents ADD COLUMN proxyUsername TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `skills` (" +
+                        "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, " +
+                        "`promptTemplate` TEXT NOT NULL, `ownerAgentId` TEXT, `isShared` INTEGER NOT NULL, " +
+                        "`createdById` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`ownerAgentId`) REFERENCES `agents`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_skills_ownerAgentId` ON `skills` (`ownerAgentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_skills_isShared` ON `skills` (`isShared`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_skills` (" +
+                        "`agentId` TEXT NOT NULL, `skillId` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`agentId`, `skillId`), " +
+                        "FOREIGN KEY(`agentId`) REFERENCES `agents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                        "FOREIGN KEY(`skillId`) REFERENCES `skills`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_skills_skillId` ON `agent_skills` (`skillId`)")
             }
         }
     }

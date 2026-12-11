@@ -37,6 +37,18 @@ interface AgentDao {
     /** Self-approve toggle (v1.2 item 2): default FALSE, 4-eyes rule still applies. */
     @Query("UPDATE agents SET canSelfApprove = :allowed WHERE id = :agentId")
     suspend fun updateCanSelfApprove(agentId: String, allowed: Boolean)
+
+    /** Custom avatar (v1.2 Group C item 17): app-private file path, null = initials fallback. */
+    @Query("UPDATE agents SET avatarUri = :avatarUri WHERE id = :agentId")
+    suspend fun updateAvatarUri(agentId: String, avatarUri: String?)
+
+    /** Role prompt (v1.2 Group C item 9): prepended to adapter prompts via PromptBuilder. */
+    @Query("UPDATE agents SET rolePrompt = :rolePrompt WHERE id = :agentId")
+    suspend fun updateRolePrompt(agentId: String, rolePrompt: String)
+
+    /** Manual proxy (v1.2 Group C item 14): host/port/username only. The password lives in the Keystore, never here. */
+    @Query("UPDATE agents SET proxyHost = :host, proxyPort = :port, proxyUsername = :username WHERE id = :agentId")
+    suspend fun updateProxy(agentId: String, host: String?, port: Int?, username: String?)
 }
 
 @Dao

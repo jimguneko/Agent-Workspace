@@ -23,7 +23,7 @@ import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
 import com.bubu.agentworkspace.data.local.dao.PollDao
-import com.bubu.agentworkspace.data.local.dao.RoomDao
+import com.bubu.agentworkspace.data.local.dao.SkillDao
 import com.bubu.agentworkspace.data.local.dao.TicketApproverDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.data.local.dao.UserDao
@@ -74,7 +74,7 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.DATABASE_NAME)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
             .build()
 
     @Provides fun provideAgentDao(db: AppDatabase): AgentDao = db.agentDao()
@@ -92,6 +92,7 @@ object AppModule {
     @Provides fun provideAuditLogDao(db: AppDatabase): AuditLogDao = db.auditLogDao()
     @Provides fun provideCollaborationDao(db: AppDatabase): CollaborationDao = db.collaborationDao()
     @Provides fun providePollDao(db: AppDatabase): PollDao = db.pollDao()
+    @Provides fun provideSkillDao(db: AppDatabase): SkillDao = db.skillDao()
 
     @Provides
     @Singleton

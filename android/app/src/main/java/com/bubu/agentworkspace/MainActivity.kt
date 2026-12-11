@@ -46,8 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -98,6 +100,11 @@ import com.bubu.agentworkspace.ui.monitor.MonitorViewModel
 import com.bubu.agentworkspace.ui.office.OfficeScreen
 import com.bubu.agentworkspace.ui.office.OfficeViewModel
 import com.bubu.agentworkspace.ui.session.SessionScreen
+import com.bubu.agentworkspace.ui.settings.LanguageSettings
+import com.bubu.agentworkspace.ui.settings.NotebookScreen
+import com.bubu.agentworkspace.ui.settings.NotebookViewModel
+import com.bubu.agentworkspace.ui.settings.SettingsScreen
+import com.bubu.agentworkspace.ui.settings.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
@@ -163,6 +170,11 @@ class MainActivity : FragmentActivity() {
         )
         setContent {
             MaterialTheme {
+                // Language (v1.2 Group C item 16): apply the stored
+                // preference on every start and whenever it changes.
+                val language by LanguageSettings.languageFlow(dataStore)
+                    .collectAsState(initial = LanguageSettings.SYSTEM)
+                LaunchedEffect(language) { LanguageSettings.apply(language) }
                 AppLockGate(
                     appLock = appLock,
                     onRequestBiometric = ::requestBiometricAuth,
@@ -447,10 +459,11 @@ private fun AppNav(
             val backStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = backStackEntry?.destination?.route
             val items = listOf(
-                NavItem("dashboard", "Dashboard", Icons.Filled.Home),
-                NavItem("office", "Office", Icons.Filled.List),
-                NavItem("monitor", "Monitor", Icons.Filled.Person),
-                NavItem("session", "Session", Icons.Filled.Settings),
+                NavItem("dashboard", stringResource(R.string.nav_dashboard), Icons.Filled.Home),
+                NavItem("office", stringResource(R.string.nav_office), Icons.Filled.List),
+                NavItem("monitor", stringResource(R.string.nav_monitor), Icons.Filled.Person),
+                NavItem("session", stringResource(R.string.nav_session), Icons.Filled.Lock),
+                NavItem("settings", stringResource(R.string.nav_settings), Icons.Filled.Settings),
             )
             NavigationBar {
                 items.forEach { item ->
@@ -519,6 +532,19 @@ private fun AppNav(
                     biometricAvailable = biometricAvailable,
                     onLockOverlayChange = onLockOverlayChange,
                 )
+            }
+            composable("settings") {
+                val vm: SettingsViewModel = hiltViewModel()
+                SettingsScreen(
+                    viewModel = vm,
+                    onOpenNotebook = { navController.navigate("settings/notebook") },
+                    onOpenSession = { navController.navigate("session") },
+                )
+            }
+            composable("settings/notebook") {
+                val vm: NotebookViewModel = hiltViewModel()
+                LaunchedEffect(Unit) { vm.load() }
+                NotebookScreen(viewModel = vm)
             }
             composable("agent/{agentId}") { backStackEntry ->
                 val agentId = backStackEntry.arguments?.getString("agentId") ?: ""
@@ -716,6 +742,11 @@ private fun com.bubu.agentworkspace.data.local.entity.AgentEntity.toDomainAgent(
         emailOrId = emailOrId,
         provider = runCatching { Provider.valueOf(provider) }.getOrDefault(Provider.CUSTOM),
         status = runCatching { AgentStatus.valueOf(status) }.getOrDefault(AgentStatus.OFFLINE),
+        avatarUri = avatarUri,
+        rolePrompt = rolePrompt,
+        proxyHost = proxyHost,
+        proxyPort = proxyPort,
+        proxyUsername = proxyUsername,
         quotaLimit = quotaLimit,
         quotaUsed = quotaUsed,
         quotaResetsAtMillis = quotaResetsAtMillis,

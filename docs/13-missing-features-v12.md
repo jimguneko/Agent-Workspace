@@ -491,3 +491,88 @@ build on Group A's remote commits.
   Solo `JobRunner` and the Solo `CollaborationUseCase` dispatch
   real adapters. The collaboration backend endpoints persist runs
   recorded by the Solo client; the server executes nothing.
+
+# v1.2 — Missing Features, Group C (11 Des 2026)
+
+Group C of the v1.2 feature batch: items 16, 8, 9, 17, 14, 15, 7
+(in that order). Groups A and B are above; do not overwrite them.
+
+Base: local HEAD `4ea20a8`; the working tree holds Groups A+B as
+uncommitted changes (remote main is ahead). All Group C pushes use
+`github_api.py push_tree` with parent = current remote main.
+
+## Item 16 — Language Settings + Settings page — Done
+
+- New 5th bottom-nav tab "Settings" (`MainActivity.kt`: nav items
+  Dashboard/Office/Monitor/Session/Settings, routes `settings`,
+  `settings/notebook`, `settings/skills`, `settings/network` added
+  as the items land). Session tab icon changed Settings → Lock
+  (the gear now means Settings).
+- `ui/settings/SettingsScreen.kt` + `SettingsViewModel.kt`:
+  language toggle (system/id/en, DataStore key `language`,
+  applied via `AppCompatDelegate.setApplicationLocales` /
+  `LocaleListCompat` in `ui/settings/LanguageSettings.kt`, also
+  applied on every app start in `MainActivity.setContent`),
+  Solo/Remote mode display ("Remote (Tailscale): not configured",
+  honest — Remote is still a follow-up), Room ID + PIN
+  placeholder ("not set up yet", no join flow exists), Notebook
+  section (link + AI-append-default switch), Skills section
+  (item 9), Network section (item 15), Briefing time per room
+  (HH:mm WIB validated, writes to the existing
+  `BriefingSchedule` rows via `BriefingScheduleDao.upsert`),
+  App Lock shortcut (navigates to Session — the toggle is NOT
+  duplicated), About (version 1.2.0, "Design by Jimmy x Muse",
+  repo link).
+- `values/strings.xml` = English, new `values-in/strings.xml` =
+  Bahasa Indonesia, for the Settings + main navigation strings.
+  The existing `values-in/strings_broadcast_monitor.xml` is
+  untouched. `androidx.appcompat:appcompat:1.7.0` added to
+  `android/app/build.gradle.kts`.
+- Translation gap (honest): only Settings + bottom-nav strings
+  exist in both locales. Feature screens (Notebook, Skills,
+  Dashboard, Office, Monitor, Session) still render their
+  existing hardcoded text; translating them is a follow-up.
+
+## Item 8 — Shared Global Notebook (Markdown) — Done
+
+- Home: the Settings page (NOT an Office tab — the Office
+  Knowledge tab still shows room + global entries together).
+  `ui/settings/NotebookScreen.kt` + `NotebookViewModel.kt`,
+  route `settings/notebook`.
+- Lists ONLY global entries (`roomId == null`, `isGlobal == true`)
+  from `KnowledgeDao.global()`. Markdown rendering is a small
+  hand-rolled renderer (`ui/common/MarkdownText.kt`,
+  pure `renderMarkdown`: `#`/`##`/`###` headers, `**bold**`,
+  `*italic*`, `` `code` ``, `- `/numbered lists) — no new
+  dependency, and it never executes anything in the text.
+- Create/edit/append reuse the Group A guards through
+  `KnowledgeUseCase`: AI append only when `allowAiAppend` is true,
+  human rewrite needs confirmation (dialog button says so) and
+  keeps `previousBodyMd` for Undo, delete needs confirmation.
+  Every write is audited by entry ID only. The default
+  AI-append flag for new notes comes from the Settings preference
+  (`notebook_ai_append_default`, default false).
+- Prompt injection VERIFIED (not assumed): `PromptBuilder.build`
+  (`domain/usecase/PromptBuilder.kt`) loads
+  `KnowledgeDao.globalOnce()` on every dispatch and passes the
+  notebook entries to `KnowledgeUseCase.buildPromptContext`
+  (order: room knowledge → notebook → role → message), so
+  notebook entries created here are included in adapter prompts.
+  No fix was needed. Backend knowledge endpoints already exist
+  (`GET/POST /api/v1/knowledge`, `/{id}/append`, `/{id}/rewrite`
+  in `backend/app/api/office.py`) — no new backend route was
+  needed for the notebook.
+- Room v6 (shared with items 9/14/17, landed in this push so
+  later pushes need no further version bump):
+  `MIGRATION_5_6` in `data/local/AppDatabase.kt` (version 6,
+  explicit migration, no destructive fallback) adds
+  `agents.avatarUri / rolePrompt / proxyHost / proxyPort /
+  proxyUsername` and the `skills` + `agent_skills` tables.
+  `SkillEntity` / `AgentSkillCrossRef`
+  (`data/local/entity/SkillEntity.kt`) + `SkillDao`
+  (`data/local/dao/SkillDao.kt`, provided in `di/AppModule.kt`)
+  are in place; the Skills UI wires them in item 9.
+
+## Group C — Push + Actions (per item)
+
+- Push 1 (items 16 + 8): commit PENDING, run PENDING.

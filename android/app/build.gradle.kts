@@ -85,6 +85,7 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.7.7")
     // hiltViewModel() used by MainActivity
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // App lock (docs/11): BiometricPrompt (fingerprint / face, with
