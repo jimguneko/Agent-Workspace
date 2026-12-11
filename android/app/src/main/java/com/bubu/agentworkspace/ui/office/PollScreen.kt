@@ -1,10 +1,12 @@
 package com.bubu.agentworkspace.ui.office
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +36,7 @@ import com.bubu.agentworkspace.data.local.entity.PollEntity
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.PollStatus
 import com.bubu.agentworkspace.domain.model.tallyVotes
+import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
 
 /**
  * Polls tab (v1.2, Group B item 11): create a poll (question + 2–5
@@ -44,7 +47,12 @@ import com.bubu.agentworkspace.domain.model.tallyVotes
  * polls are read-only.
  */
 @Composable
-fun PollScreen(viewModel: PollViewModel, canClose: Boolean, modifier: Modifier = Modifier) {
+fun PollScreen(
+    viewModel: PollViewModel,
+    canClose: Boolean,
+    isIndonesian: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
     val polls by viewModel.polls.collectAsState()
     val error by viewModel.error.collectAsState()
     val notice by viewModel.notice.collectAsState()
@@ -56,18 +64,22 @@ fun PollScreen(viewModel: PollViewModel, canClose: Boolean, modifier: Modifier =
     var optionTexts by remember { mutableStateOf(List(5) { "" }) }
     var closesInHours by remember { mutableStateOf("") }
 
-    LazyColumn(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  Box(modifier, contentAlignment = Alignment.TopCenter) {
+    LazyColumn(
+        Modifier.widthIn(max = 1024.dp).fillMaxWidth().padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         item {
-            Text("Polls", style = MaterialTheme.typography.titleMedium)
+            Text(if (isIndonesian) "Polling" else "Polls", style = MaterialTheme.typography.titleMedium)
             if (roomId == null) {
-                Text("No channel selected — pick a channel first.", style = MaterialTheme.typography.bodyMedium)
+                Text(if (isIndonesian) "Belum ada channel dipilih — pilih channel dulu." else "No channel selected — pick a channel first.", style = MaterialTheme.typography.bodyMedium)
             }
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(
                 value = question,
                 onValueChange = { question = it },
-                label = { Text("Question") },
+                label = { Text(if (isIndonesian) "Pertanyaan" else "Question") },
                 modifier = Modifier.fillMaxWidth(),
             )
             optionTexts.forEachIndexed { index, option ->
@@ -76,14 +88,14 @@ fun PollScreen(viewModel: PollViewModel, canClose: Boolean, modifier: Modifier =
                     onValueChange = { value ->
                         optionTexts = optionTexts.toMutableList().also { it[index] = value }
                     },
-                    label = { Text("Option ${index + 1}" + if (index < 2) " *" else " (optional)") },
+                    label = { Text("${if (isIndonesian) "Pilihan" else "Option"} ${index + 1}" + if (index < 2) " *" else if (isIndonesian) " (opsional)" else " (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             OutlinedTextField(
                 value = closesInHours,
                 onValueChange = { closesInHours = it },
-                label = { Text("Closes in … hours (optional)") },
+                label = { Text(if (isIndonesian) "Tutup dalam … jam (opsional)" else "Closes in … hours (optional)") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(
@@ -94,10 +106,10 @@ fun PollScreen(viewModel: PollViewModel, canClose: Boolean, modifier: Modifier =
                     closesInHours = ""
                 },
                 enabled = roomId != null && question.isNotBlank(),
-            ) { Text("Create poll") }
+            ) { Text(if (isIndonesian) "Buat polling" else "Create poll") }
         }
         if (polls.isEmpty()) {
-            item { Text("No polls yet in this channel.", style = MaterialTheme.typography.bodyMedium) }
+            item { Text(if (isIndonesian) "Belum ada polling di channel ini." else "No polls yet in this channel.", style = MaterialTheme.typography.bodyMedium) }
         }
         items(polls, key = { it.id }) { poll ->
             PollCard(
@@ -106,9 +118,11 @@ fun PollScreen(viewModel: PollViewModel, canClose: Boolean, modifier: Modifier =
                 currentUserId = currentUserId,
                 canClose = canClose,
                 viewModel = viewModel,
+                isIndonesian = isIndonesian,
             )
         }
     }
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,6 +133,7 @@ private fun PollCard(
     currentUserId: String,
     canClose: Boolean,
     viewModel: PollViewModel,
+    isIndonesian: Boolean = true,
 ) {
     val votes by viewModel.votesForPoll(poll.id).collectAsState(initial = emptyList())
     val options = poll.options()
@@ -138,12 +153,15 @@ private fun PollCard(
     var askAgentId by remember { mutableStateOf<String?>(null) }
     var askExpanded by remember { mutableStateOf(false) }
 
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(poll.question, style = MaterialTheme.typography.titleSmall)
             Text(
-                if (closed) "Closed" else "Open" +
-                    (poll.closesAtMillis?.let { " • closes ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}" } ?: ""),
+                (if (closed) if (isIndonesian) "Ditutup" else "Closed" else if (isIndonesian) "Terbuka" else "Open") +
+                    (poll.closesAtMillis?.let {
+                        " • ${if (isIndonesian) "tutup" else "closes"} " +
+                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))
+                    } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
             )
             options.forEachIndexed { index, option ->
@@ -151,13 +169,13 @@ private fun PollCard(
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "${index + 1}. $option — $count vote${if (count == 1) "" else "s"} (${tally.percent(index)}%)",
+                            "${index + 1}. $option — $count ${if (isIndonesian) "suara" else if (count == 1) "vote" else "votes"} (${tally.percent(index)}%)",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
                         if (!closed) {
                             TextButton(onClick = { viewModel.vote(poll, index) }) {
-                                Text(if (myVote == index) "✓ Voted" else "Vote")
+                                Text(if (myVote == index) if (isIndonesian) "✓ Sudah memilih" else "✓ Voted" else if (isIndonesian) "Pilih" else "Vote")
                             }
                         }
                     }
@@ -170,14 +188,14 @@ private fun PollCard(
             val agentVotes = votes.filter { it.voterType == "agent" }
             if (agentVotes.isNotEmpty()) {
                 Text(
-                    "Agent votes: " + agentVotes.joinToString(", ") { vote ->
+                    (if (isIndonesian) "Suara agen: " else "Agent votes: ") + agentVotes.joinToString(", ") { vote ->
                         val name = agents.firstOrNull { it.id == vote.voterId }?.name ?: vote.voterId.take(8)
                         "$name → ${vote.optionIndex + 1}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Text("Total votes: ${tally.total}", style = MaterialTheme.typography.bodySmall)
+            Text("${if (isIndonesian) "Total suara" else "Total votes"}: ${tally.total}", style = MaterialTheme.typography.bodySmall)
             if (!closed) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ExposedDropdownMenuBox(expanded = askExpanded, onExpandedChange = { askExpanded = it }) {
@@ -185,7 +203,7 @@ private fun PollCard(
                             value = agents.firstOrNull { it.id == askAgentId }?.name ?: "",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Ask agent to vote") },
+                            label = { Text(if (isIndonesian) "Minta agen memilih" else "Ask agent to vote") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(askExpanded) },
                             modifier = Modifier.menuAnchor().weight(1f),
                         )
@@ -203,10 +221,10 @@ private fun PollCard(
                         onClick = { askAgentId?.let { viewModel.askAgentToVote(poll, it) } },
                         enabled = askAgentId != null,
                         modifier = Modifier.padding(start = 8.dp),
-                    ) { Text("Ask") }
+                    ) { Text(if (isIndonesian) "Minta" else "Ask") }
                 }
                 if (canClose) {
-                    OutlinedButton(onClick = { viewModel.closePoll(poll) }) { Text("Close poll") }
+                    OutlinedButton(onClick = { viewModel.closePoll(poll) }) { Text(if (isIndonesian) "Tutup polling" else "Close poll") }
                 }
             }
         }

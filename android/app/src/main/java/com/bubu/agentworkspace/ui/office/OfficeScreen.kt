@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +46,8 @@ import com.bubu.agentworkspace.domain.model.Role
 import com.bubu.agentworkspace.domain.usecase.MentionParser
 import com.bubu.agentworkspace.ui.broadcast.BroadcastDeliveryReportDialog
 import com.bubu.agentworkspace.ui.broadcast.BroadcastDialog
+import com.bubu.agentworkspace.ui.wallpaper.LocalDialogAlpha
+import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
 
 /**
  * Office screen (docs/04 §1 + audit v1.1 fixes):
@@ -67,6 +69,7 @@ fun OfficeScreen(
     onOpenAgentDetail: (String) -> Unit,
     pendingAttachment: ComposerAttachment? = null,
     onPendingAttachmentConsumed: () -> Unit = {},
+    isIndonesian: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -101,6 +104,7 @@ fun OfficeScreen(
                     canCreateChannel = viewModel.canCreateChannel(),
                     onSelectChannel = { viewModel.selectChannel(it) },
                     onCreateChannel = onCreateChannel,
+                    isIndonesian = isIndonesian,
                     modifier = Modifier.width(210.dp).fillMaxHeight(),
                 )
             }
@@ -117,7 +121,7 @@ fun OfficeScreen(
                             onClick = { showChannelDrawer = true },
                             modifier = Modifier.weight(1f),
                         ) {
-                            val label = selected?.let { (if (it.isDm) "DM " else "# ") + it.name } ?: "Pilih Channel"
+                            val label = selected?.let { (if (it.isDm) "DM " else "# ") + it.name } ?: if (isIndonesian) "Pilih Channel" else "Pick a channel"
                             Text("☰ $label", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (viewModel.canCreateChannel()) {
@@ -125,7 +129,7 @@ fun OfficeScreen(
                         }
                     } else {
                         Text(
-                            selected?.let { (if (it.isDm) "DM " else "# ") + it.name } ?: "No channel",
+                            selected?.let { (if (it.isDm) "DM " else "# ") + it.name } ?: if (isIndonesian) "Belum ada channel" else "No channel",
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }
@@ -143,7 +147,7 @@ fun OfficeScreen(
                 // Moderator banner (audit v1.1 priority #6)
                 if (selected != null) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = LocalDialogAlpha.current),
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     ) {
@@ -153,13 +157,14 @@ fun OfficeScreen(
                         ) {
                             Text(
                                 text = "Moderator (@ai): " +
-                                    (moderatorAgent?.let { "${it.name} (${it.provider})" } ?: "Belum dipilih"),
+                                    (moderatorAgent?.let { "${it.name} (${it.provider})" }
+                                        ?: if (isIndonesian) "Belum dipilih" else "Not selected yet"),
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.weight(1f),
                             )
                             if (viewModel.canCreateChannel()) {
                                 TextButton(onClick = { showModeratorPicker = true }) {
-                                    Text("Ubah")
+                                    Text(if (isIndonesian) "Ubah" else "Change")
                                 }
                             }
                         }
@@ -169,12 +174,12 @@ fun OfficeScreen(
                 // Live "Waiting: [Agent]" status banner (audit v1.1 priority #6)
                 if (state.waitingAgentNames.isNotEmpty()) {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        colors = translucentCardColors(MaterialTheme.colorScheme.primaryContainer),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     ) {
                         Column(Modifier.padding(8.dp)) {
                             Text(
-                                text = "Waiting: ${state.waitingAgentNames.joinToString(", ")}",
+                                text = (if (isIndonesian) "Menunggu: " else "Waiting: ") + state.waitingAgentNames.joinToString(", "),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Spacer(Modifier.height(4.dp))
@@ -187,7 +192,7 @@ fun OfficeScreen(
 
                 state.error?.let { err ->
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        colors = translucentCardColors(MaterialTheme.colorScheme.errorContainer),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     ) {
                         Row(
@@ -205,13 +210,13 @@ fun OfficeScreen(
                     }
                 }
 
-                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp, containerColor = Color.Transparent) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Chat") })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Tasks") })
-                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Queue") })
-                    Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Knowledge") })
-                    Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text("Collab") })
-                    Tab(selected = tab == 5, onClick = { tab = 5 }, text = { Text("Polls") })
+                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(if (isIndonesian) "Antrean" else "Queue") })
+                    Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text(if (isIndonesian) "Pengetahuan" else "Knowledge") })
+                    Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text(if (isIndonesian) "Kolaborasi" else "Collab") })
+                    Tab(selected = tab == 5, onClick = { tab = 5 }, text = { Text(if (isIndonesian) "Polling" else "Polls") })
                 }
                 when (tab) {
                     0 -> Column(Modifier.weight(1f)) {
@@ -220,6 +225,7 @@ fun OfficeScreen(
                             onReply = { viewModel.startReply(it) },
                             onJumpToQuoted = { /* scroll-to is handled by the caller in the full app */ },
                             onAck = { viewModel.ackMessage(it) },
+                            isIndonesian = isIndonesian,
                             modifier = Modifier.weight(1f),
                         )
                         StickyComposer(
@@ -239,6 +245,7 @@ fun OfficeScreen(
                             insertMention = state.smartSwitchMention,
                             onInsertMentionConsumed = { viewModel.clearSmartSwitchMention() },
                             quickMentions = quickMentions,
+                            isIndonesian = isIndonesian,
                             pendingAttachment = pendingAttachment ?: ticketAttachment,
                             onPendingAttachmentConsumed = {
                                 onPendingAttachmentConsumed()
@@ -276,10 +283,12 @@ fun OfficeScreen(
                         onGrantRoomApprover = { roomId, agentId -> viewModel.grantRoomApprover(roomId, agentId) },
                         onRevokeRoomApprover = { roomId, agentId -> viewModel.revokeRoomApprover(roomId, agentId) },
                         currentRole = state.currentRole,
+                        isIndonesian = isIndonesian,
                         modifier = Modifier.weight(1f),
                     )
                     2 -> QueueScreen(
                         queueItems = state.queueItems,
+                        isIndonesian = isIndonesian,
                         modifier = Modifier.weight(1f),
                     )
                     3 -> {
@@ -287,7 +296,7 @@ fun OfficeScreen(
                         LaunchedEffect(selected?.id) {
                             knowledgeViewModel.load(selected?.id, state.currentUserId)
                         }
-                        KnowledgeScreen(viewModel = knowledgeViewModel, modifier = Modifier.weight(1f))
+                        KnowledgeScreen(viewModel = knowledgeViewModel, isIndonesian = isIndonesian, modifier = Modifier.weight(1f))
                     }
                     4 -> {
                         // v1.2 item 5 (Group B): group-chat collaboration modes.
@@ -295,7 +304,7 @@ fun OfficeScreen(
                         LaunchedEffect(selected?.id) {
                             collaborationViewModel.load(selected?.id)
                         }
-                        CollaborationScreen(viewModel = collaborationViewModel, modifier = Modifier.weight(1f))
+                        CollaborationScreen(viewModel = collaborationViewModel, isIndonesian = isIndonesian, modifier = Modifier.weight(1f))
                     }
                     5 -> {
                         // v1.2 item 11 (Group B): polls.
@@ -306,6 +315,7 @@ fun OfficeScreen(
                         PollScreen(
                             viewModel = pollViewModel,
                             canClose = state.currentRole == Role.ADMIN || state.currentRole == Role.MODERATOR,
+                            isIndonesian = isIndonesian,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -318,6 +328,7 @@ fun OfficeScreen(
     if (showChannelDrawer) {
         AlertDialog(
             onDismissRequest = { showChannelDrawer = false },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
             title = { Text("Channels") },
             text = {
                 Column {
@@ -353,20 +364,21 @@ fun OfficeScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("+ Buat Channel Baru")
+                            Text(if (isIndonesian) "+ Buat Channel Baru" else "+ Create New Channel")
                         }
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { showChannelDrawer = false }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { showChannelDrawer = false }) { Text(if (isIndonesian) "Tutup" else "Close") } },
         )
     }
 
     if (showModeratorPicker) {
         AlertDialog(
             onDismissRequest = { showModeratorPicker = false },
-            title = { Text("Pilih Moderator (@ai)") },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
+            title = { Text(if (isIndonesian) "Pilih Moderator (@ai)" else "Pick Moderator (@ai)") },
             text = {
                 LazyColumn(Modifier.height(260.dp)) {
                     items(state.agents, key = { it.id }) { agent ->
@@ -385,7 +397,7 @@ fun OfficeScreen(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { showModeratorPicker = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showModeratorPicker = false }) { Text(if (isIndonesian) "Batal" else "Cancel") } },
         )
     }
 
@@ -397,6 +409,7 @@ fun OfficeScreen(
                 showBroadcast = false
             },
             onDismiss = { showBroadcast = false },
+            isIndonesian = isIndonesian,
         )
     }
 
@@ -405,13 +418,15 @@ fun OfficeScreen(
             report = report,
             agentNames = state.agents.associate { it.id to it.name },
             onDismiss = { viewModel.clearBroadcastReport() },
+            isIndonesian = isIndonesian,
         )
     }
 
     if (showTicketPicker) {
         AlertDialog(
             onDismissRequest = { showTicketPicker = false },
-            title = { Text("Attach ticket") },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
+            title = { Text(if (isIndonesian) "Lampirkan tiket" else "Attach ticket") },
             text = {
                 LazyColumn {
                     items(state.tickets, key = { it.id }) { ticket ->
@@ -433,7 +448,7 @@ fun OfficeScreen(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { showTicketPicker = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showTicketPicker = false }) { Text(if (isIndonesian) "Batal" else "Cancel") } },
         )
     }
 }

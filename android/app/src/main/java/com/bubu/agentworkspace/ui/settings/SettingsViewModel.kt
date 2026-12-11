@@ -80,7 +80,7 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     companion object {
-        val KEY_LANGUAGE = stringPreferencesKey("app_language")
+        val KEY_LANGUAGE = LanguageSettings.LEGACY_LANGUAGE_KEY
         val KEY_MODE = stringPreferencesKey("workspace_mode")
         val KEY_REMOTE_URL = stringPreferencesKey("remote_server_url")
         val KEY_REMOTE_ROOM = stringPreferencesKey("remote_room_id")
@@ -92,7 +92,7 @@ class SettingsViewModel @Inject constructor(
     val prefs: StateFlow<SettingsPrefs> = dataStore.data
         .map { p ->
             SettingsPrefs(
-                language = p[KEY_LANGUAGE] ?: "id",
+                language = p[LanguageSettings.LANGUAGE_KEY] ?: p[KEY_LANGUAGE] ?: "id",
                 workspaceMode = p[KEY_MODE] ?: "SOLO",
                 remoteServerUrl = p[KEY_REMOTE_URL] ?: "http://100.64.0.1:8000",
                 remoteRoomId = p[KEY_REMOTE_ROOM] ?: "",
@@ -163,11 +163,21 @@ class SettingsViewModel @Inject constructor(
      */
     fun setLanguage(lang: String) {
         viewModelScope.launch {
+            // v1.2.3 poin 5: satu edit atomik menulis kunci utama +
+            // kunci lama; radio Settings tidak reset lagi.
             LanguageSettings.setLanguage(dataStore, lang)
             LanguageSettings.apply(lang)
-            dataStore.edit { it[KEY_LANGUAGE] = if (lang == "system") "id" else lang }
-            _state.value = _state.value.copy(notice = "Language set to $lang")
-            _statusMessage.value = if (lang == "id") "Bahasa diubah ke Indonesia" else "Language switched to English"
+            _state.value = _state.value.copy(
+                notice = AppLanguage.t("Bahasa diatur ke $lang", "Language set to $lang"),
+            )
+            _statusMessage.value = when (lang) {
+                "en" -> "Language switched to English"
+                "system" -> AppLanguage.t(
+                    "Bahasa mengikuti sistem",
+                    "Language follows the system",
+                )
+                else -> "Bahasa diubah ke Indonesia"
+            }
         }
     }
 
@@ -183,7 +193,7 @@ class SettingsViewModel @Inject constructor(
     fun setNotebookAiAppendDefault(allowed: Boolean) {
         viewModelScope.launch {
             LanguageSettings.setNotebookAiAppendDefault(dataStore, allowed)
-            _state.value = _state.value.copy(notice = "Notebook AI-append default: ${if (allowed) "allowed" else "off"}")
+            _state.value = _state.value.copy(notice = AppLanguage.t("Default AI-append Notebook: ${if (allowed) "diizinkan" else "mati"}", "Notebook AI-append default: ${if (allowed) "allowed" else "off"}"))
         }
     }
 
@@ -191,14 +201,14 @@ class SettingsViewModel @Inject constructor(
     fun setBriefing(roomId: String, enabled: Boolean, timeWib: String) {
         val time = timeWib.trim()
         if (!Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(time)) {
-            _state.value = _state.value.copy(notice = "Briefing time must be HH:mm (00:00–23:59)")
+            _state.value = _state.value.copy(notice = AppLanguage.t("Jam briefing harus HH:mm (00:00–23:59)", "Briefing time must be HH:mm (00:00–23:59)"))
             return
         }
         viewModelScope.launch {
             briefingScheduleDao.upsert(
                 BriefingScheduleEntity(roomId = roomId, enabled = enabled, timeWib = time),
             )
-            _state.value = _state.value.copy(notice = "Briefing updated for this room")
+            _state.value = _state.value.copy(notice = AppLanguage.t("Briefing ruangan ini diperbarui", "Briefing updated for this room"))
         }
     }
 
@@ -209,7 +219,7 @@ class SettingsViewModel @Inject constructor(
     fun saveWorkspaceMode(mode: String, serverUrl: String, roomId: String, pin: String) {
         val cleanPin = pin.trim()
         if (cleanPin.isNotEmpty() && (cleanPin.length != 4 || !cleanPin.all { it.isDigit() })) {
-            _statusMessage.value = "Room PIN harus 4 digit angka"
+            _statusMessage.value = AppLanguage.t("Room PIN harus 4 digit angka", "Room PIN must be 4 digits")
             return
         }
         viewModelScope.launch {
@@ -228,22 +238,22 @@ class SettingsViewModel @Inject constructor(
                     actorId = "Owner",
                     targetId = "",
                     targetType = "room",
-                    detail = "Mode workspace disimpan: $mode",
+                    detail = AppLanguage.t("Mode workspace disimpan: $mode", "Workspace mode saved: $mode"),
                     createdAtMillis = System.currentTimeMillis(),
                 ),
             )
-            _statusMessage.value = "Konfigurasi $mode tersimpan"
+            _statusMessage.value = AppLanguage.t("Konfigurasi $mode tersimpan", "$mode configuration saved")
         }
     }
 
     fun testRemoteConnection(serverUrl: String) {
         val base = serverUrl.trim().trimEnd('/')
         if (!base.startsWith("http://") && !base.startsWith("https://")) {
-            _statusMessage.value = "URL server harus diawali http:// atau https://"
+            _statusMessage.value = AppLanguage.t("URL server harus diawali http:// atau https://", "Server URL must start with http:// or https://")
             return
         }
         viewModelScope.launch {
-            _statusMessage.value = "Menghubungi $base/health …"
+            _statusMessage.value = AppLanguage.t("Menghubungi $base/health …", "Contacting $base/health …")
             val started = System.currentTimeMillis()
             val client = ProxyClientBuilder.build()
             val result = withContext(Dispatchers.IO) {
@@ -258,13 +268,13 @@ class SettingsViewModel @Inject constructor(
             result.fold(
                 onSuccess = { (code, body) ->
                     if (code in 200..299) {
-                        _statusMessage.value = "✅ Remote FastAPI server aktif ($code, ${elapsed} ms): ${body.take(60)}"
+                        _statusMessage.value = AppLanguage.t("✅ Server FastAPI Remote aktif ($code, ${elapsed} ms): ${body.take(60)}", "✅ Remote FastAPI server is up ($code, ${elapsed} ms): ${body.take(60)}")
                     } else {
-                        _statusMessage.value = "⚠️ Server merespons HTTP $code (${elapsed} ms)"
+                        _statusMessage.value = AppLanguage.t("⚠️ Server merespons HTTP $code (${elapsed} ms)", "⚠️ Server responded HTTP $code (${elapsed} ms)")
                     }
                 },
                 onFailure = {
-                    _statusMessage.value = "❌ Tidak dapat terhubung ke $base (pastikan Tailscale & backend aktif)"
+                    _statusMessage.value = AppLanguage.t("❌ Tidak dapat terhubung ke $base (pastikan Tailscale & backend aktif)", "❌ Could not connect to $base (make sure Tailscale & the backend are running)")
                 },
             )
         }
@@ -279,12 +289,12 @@ class SettingsViewModel @Inject constructor(
             val wifiActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
             val cellActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
             val transport = buildList {
-                if (vpnActive) add("VPN/Tailscale ACTIVE")
+                if (vpnActive) add(AppLanguage.t("VPN/Tailscale AKTIF", "VPN/Tailscale ACTIVE"))
                 if (wifiActive) add("Wi-Fi")
-                if (cellActive) add("Cellular")
-            }.ifEmpty { listOf("Offline / Unknown") }.joinToString(" + ")
+                if (cellActive) add(AppLanguage.t("Seluler", "Cellular"))
+            }.ifEmpty { listOf(AppLanguage.t("Offline / Tidak diketahui", "Offline / Unknown")) }.joinToString(" + ")
 
-            _networkReport.value = "Transport: $transport — mengecek IP publik…"
+            _networkReport.value = AppLanguage.t("Transport: $transport — mengecek IP publik…", "Transport: $transport — checking public IP…")
             val client = ProxyClientBuilder.build()
             val ip = withContext(Dispatchers.IO) {
                 runCatching {
@@ -310,7 +320,7 @@ class SettingsViewModel @Inject constructor(
         val h = parts.getOrNull(0)?.toIntOrNull()
         val m = parts.getOrNull(1)?.toIntOrNull()
         if (parts.size != 2 || h == null || m == null || h !in 0..23 || m !in 0..59) {
-            _statusMessage.value = "Format jam briefing harus HH:mm (contoh 08:00)"
+            _statusMessage.value = AppLanguage.t("Format jam briefing harus HH:mm (contoh 08:00)", "Briefing time format must be HH:mm (e.g. 08:00)")
             return
         }
         val normalized = String.format(java.util.Locale.US, "%02d:%02d", h, m)
@@ -333,7 +343,7 @@ class SettingsViewModel @Inject constructor(
             if (enabled) {
                 BriefingWorker.enqueue(context, targetRoomId, normalized)
             }
-            _statusMessage.value = "Jadwal Morning Briefing disimpan: ${if (enabled) "$normalized WIB" else "OFF"}"
+            _statusMessage.value = AppLanguage.t("Jadwal Morning Briefing disimpan: ${if (enabled) "$normalized WIB" else "MATI"}", "Morning Briefing schedule saved: ${if (enabled) "$normalized WIB" else "OFF"}")
         }
     }
 
@@ -343,7 +353,7 @@ class SettingsViewModel @Inject constructor(
             val targetRoomId = rooms.firstOrNull { it.name == "general" }?.id
                 ?: rooms.firstOrNull()?.id
                 ?: run {
-                    _statusMessage.value = "Belum ada channel untuk memposting briefing"
+                    _statusMessage.value = AppLanguage.t("Belum ada channel untuk memposting briefing", "No channel yet to post the briefing to")
                     return@launch
                 }
             val req = OneTimeWorkRequestBuilder<BriefingWorker>()
@@ -355,14 +365,14 @@ class SettingsViewModel @Inject constructor(
                 )
                 .build()
             WorkManager.getInstance(context).enqueue(req)
-            _statusMessage.value = "Morning Briefing dikirim ke channel #${rooms.firstOrNull { it.id == targetRoomId }?.name ?: "general"}"
+            _statusMessage.value = AppLanguage.t("Morning Briefing dikirim ke channel #${rooms.firstOrNull { it.id == targetRoomId }?.name ?: "general"}", "Morning Briefing sent to channel #${rooms.firstOrNull { it.id == targetRoomId }?.name ?: "general"}")
         }
     }
 
     fun reseedSampleData() {
         viewModelScope.launch {
             seedDataInitializer.seedSampleWorkspace()
-            _statusMessage.value = "Data contoh (3 manusia, 10 agen, channel, tiket) berhasil dimuat"
+            _statusMessage.value = AppLanguage.t("Data contoh (3 manusia, 10 agen, channel, tiket) berhasil dimuat", "Sample data (3 humans, 10 agents, channels, tickets) loaded")
         }
     }
 
@@ -380,11 +390,11 @@ class SettingsViewModel @Inject constructor(
                     actorId = "Owner",
                     targetId = "",
                     targetType = "room",
-                    detail = "Semua slot agen dikosongkan (0/20)",
+                    detail = AppLanguage.t("Semua slot agen dikosongkan (0/20)", "All agent slots cleared (0/20)"),
                     createdAtMillis = System.currentTimeMillis(),
                 ),
             )
-            _statusMessage.value = "Semua slot agen dikosongkan (0/20)"
+            _statusMessage.value = AppLanguage.t("Semua slot agen dikosongkan (0/20)", "All agent slots cleared (0/20)")
         }
     }
 }

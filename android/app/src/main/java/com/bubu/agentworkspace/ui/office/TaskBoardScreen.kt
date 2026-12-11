@@ -1,19 +1,23 @@
 package com.bubu.agentworkspace.ui.office
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -34,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.data.local.entity.RoomApproverEntity
 import com.bubu.agentworkspace.data.local.entity.TicketApproverEntity
@@ -42,6 +48,8 @@ import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.Role
 import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.model.workflowLabel
+import com.bubu.agentworkspace.ui.wallpaper.LocalDialogAlpha
+import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
 
 /**
  * Task Board (docs/04 §1.6): Kanban columns = ticket states.
@@ -83,6 +91,7 @@ fun TaskBoardScreen(
     onGrantRoomApprover: (String, String) -> Unit = { _, _ -> },
     onRevokeRoomApprover: (String, String) -> Unit = { _, _ -> },
     currentRole: Role = Role.MEMBER,
+    isIndonesian: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var selectedFilter by remember { mutableStateOf<TicketState?>(null) }
@@ -95,8 +104,8 @@ fun TaskBoardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         ) {
-            Text("Tasks (${tickets.size})", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = { showCreate = true }) { Text("+ New Task") }
+            Text("${if (isIndonesian) "Tugas" else "Tasks"} (${tickets.size})", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = { showCreate = true }) { Text(if (isIndonesian) "+ Tugas Baru" else "+ New Task") }
         }
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -105,7 +114,7 @@ fun TaskBoardScreen(
             FilterChip(
                 selected = selectedFilter == null,
                 onClick = { selectedFilter = null },
-                label = { Text("All (${tickets.size})") },
+                label = { Text("${if (isIndonesian) "Semua" else "All"} (${tickets.size})") },
             )
             TicketState.entries.forEach { st ->
                 val count = tickets.count { it.state == st.name }
@@ -129,7 +138,8 @@ fun TaskBoardScreen(
                 if (filtered.isEmpty()) {
                     item {
                         Text(
-                            "Tidak ada tiket di kolom ${filter.name}.",
+                            if (isIndonesian) "Tidak ada tiket di kolom ${filter.name}."
+                            else "No tickets in the ${filter.name} column.",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(8.dp),
                         )
@@ -137,6 +147,7 @@ fun TaskBoardScreen(
                 }
                 items(filtered, key = { it.id }) { ticket ->
                     TaskCard(
+                        isIndonesian = isIndonesian,
                         ticket = ticket,
                         assigneeName = ticket.assigneeId?.let { agentNames[it] ?: it.take(8) },
                         onMoveTicket = onMoveTicket,
@@ -159,48 +170,106 @@ fun TaskBoardScreen(
                 }
             }
         } else {
-            // Multi-column Kanban with fixed 272.dp width per column
-            LazyRow(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(TicketState.entries, key = { it.name }) { state ->
-                    val columnTickets = tickets.filter { it.state == state.name }
-                    Column(Modifier.width(272.dp)) {
-                        Text(
-                            "${state.workflowLabel()} (${columnTickets.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.padding(bottom = 2.dp),
-                        )
-                        Text(
-                            state.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(columnTickets, key = { it.id }) { ticket ->
-                                TaskCard(
-                                    ticket = ticket,
-                                    assigneeName = ticket.assigneeId?.let { agentNames[it] ?: it.take(8) },
-                                    onMoveTicket = onMoveTicket,
-                                    onOpenAgent = onOpenAgent,
-                                    onQueueTicket = onQueueTicket,
-                                    onApproveTicket = onApproveTicket,
-                                    onRejectTicket = onRejectTicket,
-                                    canApprove = canApproveTicket(ticket),
-                                    canManageApprovers = canManageApprovers,
-                                    agents = agents,
-                                    ticketApprovers = ticketApprovers,
-                                    roomApprovers = roomApprovers,
-                                    onLoadApprovers = onLoadApprovers,
-                                    onGrantApprover = onGrantApprover,
-                                    onRevokeApprover = onRevokeApprover,
-                                    onGrantRoomApprover = onGrantRoomApprover,
-                                    onRevokeRoomApprover = onRevokeRoomApprover,
-                                    currentRole = currentRole,
+            // v1.2.3 Kanban (revisi Master): kolom tidak lagi terpotong
+            // diam-diam di kanan. Ada petunjuk geser yang hilang setelah
+            // user menggeser, fade + chevron di tepi kanan selama masih
+            // ada kolom berikutnya, lebar kolom responsif (kolom berikut
+            // mengintip di HP sempit, lebih lebar di tablet), dan tiap
+            // kolom scroll vertikal sendiri supaya tombol aksi kartu
+            // selalu bisa dicapai di layar pendek.
+            val boardScroll = rememberScrollState()
+            // Tinggi tetap supaya board tidak melompat saat petunjuk hilang.
+            Box(Modifier.fillMaxWidth().height(20.dp)) {
+                if (boardScroll.value == 0) {
+                    Text(
+                        if (isIndonesian) "Geser untuk kolom lain ›" else "Swipe for more columns ›",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val columnWidth = if (maxWidth < 600.dp) {
+                    minOf(300.dp, maxWidth * 0.85f)
+                } else {
+                    320.dp
+                }
+                Row(
+                    modifier = Modifier.fillMaxSize().horizontalScroll(boardScroll),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TicketState.entries.forEach { state ->
+                        val columnTickets = tickets.filter { it.state == state.name }
+                        Column(Modifier.width(columnWidth).fillMaxHeight()) {
+                            Text(
+                                "${workflowLabelLocalized(state, isIndonesian = isIndonesian)} (${columnTickets.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                            Text(
+                                state.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            if (columnTickets.isEmpty()) {
+                                Text(
+                                    if (isIndonesian) "Kosong" else "Empty",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(4.dp),
                                 )
                             }
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(columnTickets, key = { it.id }) { ticket ->
+                                    TaskCard(
+                                        isIndonesian = isIndonesian,
+                                        ticket = ticket,
+                                        assigneeName = ticket.assigneeId?.let { agentNames[it] ?: it.take(8) },
+                                        onMoveTicket = onMoveTicket,
+                                        onOpenAgent = onOpenAgent,
+                                        onQueueTicket = onQueueTicket,
+                                        onApproveTicket = onApproveTicket,
+                                        onRejectTicket = onRejectTicket,
+                                        canApprove = canApproveTicket(ticket),
+                                        canManageApprovers = canManageApprovers,
+                                        agents = agents,
+                                        ticketApprovers = ticketApprovers,
+                                        roomApprovers = roomApprovers,
+                                        onLoadApprovers = onLoadApprovers,
+                                        onGrantApprover = onGrantApprover,
+                                        onRevokeApprover = onRevokeApprover,
+                                        onGrantRoomApprover = onGrantRoomApprover,
+                                        onRevokeRoomApprover = onRevokeRoomApprover,
+                                        currentRole = currentRole,
+                                    )
+                                }
+                            }
                         }
+                    }
+                }
+                if (boardScroll.canScrollForward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(28.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                                    ),
+                                ),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "›",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }
@@ -209,6 +278,7 @@ fun TaskBoardScreen(
 
     if (showCreate) {
         CreateTicketDialog(
+            isIndonesian = isIndonesian,
             agents = agents,
             onDismiss = { showCreate = false },
             onCreate = { title, desc, assigneeId ->
@@ -221,6 +291,7 @@ fun TaskBoardScreen(
 
 @Composable
 fun TaskCard(
+    isIndonesian: Boolean = true,
     ticket: TicketEntity,
     assigneeName: String? = null,
     onMoveTicket: (TicketEntity, TicketState) -> Unit,
@@ -243,16 +314,16 @@ fun TaskCard(
     val from = runCatching { TicketState.valueOf(ticket.state) }.getOrNull() ?: return
     var note by remember { mutableStateOf("") }
     var showApprovers by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
         Column(Modifier.padding(10.dp)) {
             Text(ticket.title, style = MaterialTheme.typography.titleSmall)
-            Text(from.workflowLabel(ticket.isQueued), style = MaterialTheme.typography.labelSmall)
+            Text(workflowLabelLocalized(from, ticket.isQueued, isIndonesian), style = MaterialTheme.typography.labelSmall)
             if (ticket.description.isNotBlank()) {
                 Text(ticket.description.take(140), style = MaterialTheme.typography.bodySmall)
             }
             if (ticket.isQueued) {
                 Text(
-                    "⏳ Queued in FIFO AI worker",
+                    if (isIndonesian) "⏳ Dalam antrean worker AI (FIFO)" else "⏳ Queued in FIFO AI worker",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -261,7 +332,7 @@ fun TaskCard(
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Assignee: ${assigneeName ?: assignee}",
+                        "${if (isIndonesian) "Ditugaskan ke" else "Assignee"}: ${assigneeName ?: assignee}",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
@@ -274,7 +345,7 @@ fun TaskCard(
                     onClick = { onQueueTicket(ticket) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("⚡ Jalankan via Antrean AI")
+                    Text(if (isIndonesian) "⚡ Jalankan via Antrean AI" else "⚡ Run via AI Queue")
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -293,19 +364,19 @@ fun TaskCard(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("Decision note (optional)") },
+                    label = { Text(if (isIndonesian) "Catatan keputusan (opsional)" else "Decision note (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(onClick = { onApproveTicket(ticket, note) }) { Text("Approve") }
-                    OutlinedButton(onClick = { onRejectTicket(ticket, note) }) { Text("Reject") }
+                    Button(onClick = { onApproveTicket(ticket, note) }) { Text(if (isIndonesian) "Setujui" else "Approve") }
+                    OutlinedButton(onClick = { onRejectTicket(ticket, note) }) { Text(if (isIndonesian) "Tolak" else "Reject") }
                 }
             }
             // Approver delegation (v1.2 item 2): Admin/Moderator only.
             if (canManageApprovers) {
                 OutlinedButton(onClick = { onLoadApprovers(ticket); showApprovers = true }) {
-                    Text("Approvers")
+                    Text(if (isIndonesian) "Penyetuju" else "Approvers")
                 }
             }
         }
@@ -313,6 +384,7 @@ fun TaskCard(
 
     if (showApprovers) {
         ApproversDialog(
+            isIndonesian = isIndonesian,
             ticket = ticket,
             agents = agents,
             ticketApprovers = ticketApprovers,
@@ -328,6 +400,7 @@ fun TaskCard(
 
 @Composable
 private fun ApproversDialog(
+    isIndonesian: Boolean = true,
     ticket: TicketEntity,
     agents: List<Agent>,
     ticketApprovers: List<TicketApproverEntity>,
@@ -342,48 +415,63 @@ private fun ApproversDialog(
     val roomApproverIds = roomApprovers.map { it.userOrAgentId }.toSet()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Approvers — ${ticket.title}") },
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
+        title = { Text("${if (isIndonesian) "Penyetuju" else "Approvers"} — ${ticket.title}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Ticket approvers", style = MaterialTheme.typography.titleSmall)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    if (isIndonesian) "Penyetuju tiket" else "Ticket approvers",
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 if (agents.isEmpty()) {
-                    Text("No agents yet.", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        if (isIndonesian) "Belum ada agen." else "No agents yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 agents.forEach { agent ->
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text(agent.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                         if (ticketApproverIds.contains(agent.id)) {
-                            OutlinedButton(onClick = { onRevokeApprover(agent.id) }) { Text("Revoke") }
+                            OutlinedButton(onClick = { onRevokeApprover(agent.id) }) { Text(if (isIndonesian) "Cabut" else "Revoke") }
                         } else {
-                            Button(onClick = { onGrantApprover(agent.id) }) { Text("Grant") }
+                            Button(onClick = { onGrantApprover(agent.id) }) { Text(if (isIndonesian) "Beri" else "Grant") }
                         }
                     }
                 }
-                Text("Room approvers (this channel)", style = MaterialTheme.typography.titleSmall)
+                Text(if (isIndonesian) "Penyetuju room (channel ini)" else "Room approvers (this channel)", style = MaterialTheme.typography.titleSmall)
                 agents.forEach { agent ->
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text(agent.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                         if (roomApproverIds.contains(agent.id)) {
-                            OutlinedButton(onClick = { onRevokeRoomApprover(agent.id) }) { Text("Revoke") }
+                            OutlinedButton(onClick = { onRevokeRoomApprover(agent.id) }) { Text(if (isIndonesian) "Cabut" else "Revoke") }
                         } else {
-                            Button(onClick = { onGrantRoomApprover(agent.id) }) { Text("Grant") }
+                            Button(onClick = { onGrantRoomApprover(agent.id) }) { Text(if (isIndonesian) "Beri" else "Grant") }
                         }
                     }
                 }
                 Text(
-                    "Grants are audited. Revoking does not invalidate approvals already given.",
+                    if (isIndonesian) {
+                        "Pemberian hak tercatat di audit. Mencabut hak tidak membatalkan persetujuan yang sudah diberikan."
+                    } else {
+                        "Grants are audited. Revoking does not invalidate approvals already given."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (isIndonesian) "Tutup" else "Close") } },
     )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateTicketDialog(
+    isIndonesian: Boolean = true,
     agents: List<Agent>,
     onDismiss: () -> Unit,
     onCreate: (String, String, String?) -> Unit,
@@ -395,35 +483,36 @@ private fun CreateTicketDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Task Ticket") },
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
+        title = { Text(if (isIndonesian) "Tiket Tugas Baru" else "New Task Ticket") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Task title") },
+                    label = { Text(if (isIndonesian) "Judul tugas" else "Task title") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description / instructions for AI") },
+                    label = { Text(if (isIndonesian) "Deskripsi / instruksi untuk AI" else "Description / instructions for AI") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
-                        value = selectedAgent?.let { "${it.name} (${it.provider})" } ?: "Unassigned",
+                        value = selectedAgent?.let { "${it.name} (${it.provider})" } ?: if (isIndonesian) "Belum ditugaskan" else "Unassigned",
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Assign to AI Agent") },
+                        label = { Text(if (isIndonesian) "Tugaskan ke Agen AI" else "Assign to AI Agent") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         DropdownMenuItem(
-                            text = { Text("Unassigned (OPEN)") },
+                            text = { Text(if (isIndonesian) "Belum ditugaskan (OPEN)" else "Unassigned (OPEN)") },
                             onClick = { selectedAgent = null; expanded = false },
                         )
                         agents.forEach { a ->
@@ -440,8 +529,31 @@ private fun CreateTicketDialog(
             TextButton(
                 onClick = { if (title.isNotBlank()) onCreate(title, description, selectedAgent?.id) },
                 enabled = title.isNotBlank(),
-            ) { Text("Create") }
+            ) { Text(if (isIndonesian) "Buat" else "Create") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (isIndonesian) "Batal" else "Cancel") } },
     )
+}
+
+/**
+ * Label workflow dwibahasa untuk UI (v1.2.3). Bahasa Inggris memakai
+ * [workflowLabel] dari domain apa adanya; Indonesia diterjemahkan di
+ * sini supaya model domain tidak berubah.
+ */
+private fun workflowLabelLocalized(
+    state: TicketState,
+    isQueued: Boolean = false,
+    isIndonesian: Boolean = true,
+): String = if (!isIndonesian) {
+    state.workflowLabel(isQueued)
+} else {
+    when (state) {
+        TicketState.OPEN -> "Draf"
+        TicketState.CLAIMED -> "Diklaim"
+        TicketState.IN_PROGRESS -> if (isQueued) "Berjalan · Antrean" else "Berjalan"
+        TicketState.BLOCKED -> "Terhambat"
+        TicketState.REVIEW -> if (isQueued) "Menunggu Persetujuan · Antrean" else "Menunggu Persetujuan"
+        TicketState.DONE -> "Terposting"
+        TicketState.STAMPED -> "Berstempel"
+    }
 }

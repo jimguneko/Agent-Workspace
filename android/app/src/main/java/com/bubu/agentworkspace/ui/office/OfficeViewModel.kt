@@ -1,5 +1,6 @@
 package com.bubu.agentworkspace.ui.office
 
+import com.bubu.agentworkspace.ui.settings.AppLanguage
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -348,7 +349,7 @@ class OfficeViewModel @Inject constructor(
         attachments: List<ComposerAttachment> = emptyList(),
     ) {
         val channelId = _state.value.selectedChannelId ?: run {
-            _state.value = _state.value.copy(error = "Belum ada channel — buat channel dulu")
+            _state.value = _state.value.copy(error = AppLanguage.t("Belum ada channel — buat channel dulu", "No channel yet — create a channel first"))
             return
         }
         val channel = _state.value.channels.firstOrNull { it.id == channelId }
@@ -361,7 +362,7 @@ class OfficeViewModel @Inject constructor(
                 (it.sizeBytes ?: 0) > ComposerAttachment.MAX_FILE_BYTES
         }
         if (oversized != null) {
-            _state.value = _state.value.copy(error = "File too large (max 20 MB): ${oversized.displayName}")
+            _state.value = _state.value.copy(error = AppLanguage.t("File terlalu besar (maks 20 MB): ${oversized.displayName}", "File too large (max 20 MB): ${oversized.displayName}"))
             return
         }
         // Solo members = caller members + every registered agent (HEAD),
@@ -393,7 +394,7 @@ class OfficeViewModel @Inject constructor(
         viewModelScope.launch {
             val replyTo = _state.value.replyToId?.let { messageDao.byIdInRoom(it, channelId) }
             if (_state.value.replyToId != null && replyTo == null) {
-                _state.value = _state.value.copy(error = "Quoted message is not in this room", replyToId = null)
+                _state.value = _state.value.copy(error = AppLanguage.t("Pesan yang dikutip tidak ada di ruangan ini", "Quoted message is not in this room"), replyToId = null)
                 return@launch
             }
             val now = System.currentTimeMillis()
@@ -441,7 +442,7 @@ class OfficeViewModel @Inject constructor(
                 ),
             )
             val infoError = if (resolution.unresolved.isNotEmpty()) {
-                "Mention tidak dikenali: ${resolution.unresolved.joinToString(", ")} (gunakan @ai, @all, atau @NamaAgen)"
+                AppLanguage.t("Mention tidak dikenali: ${resolution.unresolved.joinToString(", ")} (gunakan @ai, @all, atau @NamaAgen)", "Unrecognized mention: ${resolution.unresolved.joinToString(", ")} (use @ai, @all, or @AgentName)")
             } else {
                 null
             }
@@ -515,7 +516,7 @@ class OfficeViewModel @Inject constructor(
             refreshWaitingNames()
 
             val infoError2 = if (resolution.unresolved.isNotEmpty()) {
-                "Mention tidak dikenali: ${resolution.unresolved.joinToString(", ")} (gunakan @ai, @all, atau @NamaAgen)"
+                AppLanguage.t("Mention tidak dikenali: ${resolution.unresolved.joinToString(", ")} (gunakan @ai, @all, atau @NamaAgen)", "Unrecognized mention: ${resolution.unresolved.joinToString(", ")} (use @ai, @all, or @AgentName)")
             } else {
                 null
             }
@@ -617,12 +618,12 @@ class OfficeViewModel @Inject constructor(
 
     fun sendBroadcast(body: String, recipientIds: List<String>) {
         val channelId = _state.value.selectedChannelId ?: run {
-            _state.value = _state.value.copy(error = "Pilih atau buat channel terlebih dahulu")
+            _state.value = _state.value.copy(error = AppLanguage.t("Pilih atau buat channel terlebih dahulu", "Pick or create a channel first"))
             return
         }
         val channel = _state.value.channels.firstOrNull { it.id == channelId }
         if (channel?.isDm == true) {
-            _state.value = _state.value.copy(error = "Broadcast dinonaktifkan di ruang DM")
+            _state.value = _state.value.copy(error = AppLanguage.t("Broadcast dinonaktifkan di ruang DM", "Broadcast is disabled in DM rooms"))
             return
         }
         viewModelScope.launch {
@@ -649,7 +650,7 @@ class OfficeViewModel @Inject constructor(
                 )
                 _state.value = _state.value.copy(broadcastReport = report, error = null)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message ?: "Broadcast gagal")
+                _state.value = _state.value.copy(error = e.message ?: AppLanguage.t("Broadcast gagal", "Broadcast failed"))
             } finally {
                 waitingNames.forEach { setAgentWaiting(it, false) }
             }
@@ -671,7 +672,7 @@ class OfficeViewModel @Inject constructor(
     /** Create a ticket directly from the Task Board. */
     fun createTicket(title: String, description: String, assigneeAgentId: String?) {
         val channelId = _state.value.selectedChannelId ?: run {
-            _state.value = _state.value.copy(error = "Belum ada channel — buat channel dulu")
+            _state.value = _state.value.copy(error = AppLanguage.t("Belum ada channel — buat channel dulu", "No channel yet — create a channel first"))
             return
         }
         val cleanTitle = title.trim()
@@ -707,7 +708,7 @@ class OfficeViewModel @Inject constructor(
     fun moveTicket(ticket: TicketEntity, to: TicketState) {
         val from = runCatching { TicketState.valueOf(ticket.state) }.getOrNull() ?: return
         if (!TicketState.canTransition(from, to)) {
-            _state.value = _state.value.copy(error = "Cannot move ${ticket.title}: $from -> $to is not allowed")
+            _state.value = _state.value.copy(error = AppLanguage.t("Tidak bisa memindahkan ${ticket.title}: $from -> $to tidak diizinkan", "Cannot move ${ticket.title}: $from -> $to is not allowed"))
             return
         }
         viewModelScope.launch {
@@ -813,15 +814,15 @@ class OfficeViewModel @Inject constructor(
         viewModelScope.launch {
             val from = runCatching { TicketState.valueOf(ticket.state) }.getOrNull()
             if (from != TicketState.REVIEW) {
-                _state.value = _state.value.copy(error = "Only REVIEW tickets can be approved")
+                _state.value = _state.value.copy(error = AppLanguage.t("Hanya tiket REVIEW yang bisa disetujui", "Only REVIEW tickets can be approved"))
                 return@launch
             }
             if (!mayApprove(ticket.id)) {
-                _state.value = _state.value.copy(error = "You cannot approve this ticket")
+                _state.value = _state.value.copy(error = AppLanguage.t("Anda tidak bisa menyetujui tiket ini", "You cannot approve this ticket"))
                 return@launch
             }
             if (!queueUseCase.canApproveTransition(ticket.toDomainTicket(), _state.value.currentUserId, approvalPolicy())) {
-                _state.value = _state.value.copy(error = "4-eyes rule: cannot approve your own ticket (self-approve is off)")
+                _state.value = _state.value.copy(error = AppLanguage.t("Aturan 4 mata: tidak bisa menyetujui tiket sendiri (self-approve mati)", "4-eyes rule: cannot approve your own ticket (self-approve is off)"))
                 return@launch
             }
             val now = System.currentTimeMillis()
@@ -834,7 +835,7 @@ class OfficeViewModel @Inject constructor(
                 ),
             )
             auditLogger.log("ticket.approved", _state.value.currentUserId, ticket.id, "ticket", note.take(140))
-            _state.value = _state.value.copy(error = null, notice = "Ticket approved: ${ticket.title}")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Tiket disetujui: ${ticket.title}", "Ticket approved: ${ticket.title}"))
         }
     }
 
@@ -842,17 +843,17 @@ class OfficeViewModel @Inject constructor(
         viewModelScope.launch {
             val from = runCatching { TicketState.valueOf(ticket.state) }.getOrNull()
             if (from != TicketState.REVIEW) {
-                _state.value = _state.value.copy(error = "Only REVIEW tickets can be rejected")
+                _state.value = _state.value.copy(error = AppLanguage.t("Hanya tiket REVIEW yang bisa ditolak", "Only REVIEW tickets can be rejected"))
                 return@launch
             }
             if (!mayApprove(ticket.id)) {
-                _state.value = _state.value.copy(error = "You cannot reject this ticket")
+                _state.value = _state.value.copy(error = AppLanguage.t("Anda tidak bisa menolak tiket ini", "You cannot reject this ticket"))
                 return@launch
             }
             val now = System.currentTimeMillis()
             ticketDao.update(ticket.copy(state = TicketState.IN_PROGRESS.name, updatedAtMillis = now))
             auditLogger.log("ticket.rejected", _state.value.currentUserId, ticket.id, "ticket", note.take(140))
-            _state.value = _state.value.copy(error = null, notice = "Ticket sent back for rework: ${ticket.title}")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Tiket dikembalikan untuk diperbaiki: ${ticket.title}", "Ticket sent back for rework: ${ticket.title}"))
         }
     }
 
@@ -872,7 +873,7 @@ class OfficeViewModel @Inject constructor(
             )
             when (result) {
                 is TicketQueueUseCase.QueueResult.Rejected -> {
-                    _state.value = _state.value.copy(error = "Cannot queue: ${result.reason}")
+                    _state.value = _state.value.copy(error = AppLanguage.t("Tidak bisa antre: ${result.reason}", "Cannot queue: ${result.reason}"))
                 }
                 is TicketQueueUseCase.QueueResult.Queued -> {
                     ticketDao.update(
@@ -896,7 +897,7 @@ class OfficeViewModel @Inject constructor(
                         ),
                     )
                     auditLogger.log("ticket.queued", _state.value.currentUserId, ticket.id, "ticket", "job=${result.job.id}")
-                    _state.value = _state.value.copy(error = null, notice = "Ticket queued: ${ticket.title}")
+                    _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Tiket masuk antrean: ${ticket.title}", "Ticket queued: ${ticket.title}"))
                 }
             }
         }
@@ -920,7 +921,7 @@ class OfficeViewModel @Inject constructor(
 
     fun grantApprover(ticketId: String, approverId: String) {
         if (_state.value.currentRole != Role.ADMIN && _state.value.currentRole != Role.MODERATOR) {
-            _state.value = _state.value.copy(error = "Only Admin/Moderator can grant approvers")
+            _state.value = _state.value.copy(error = AppLanguage.t("Hanya Admin/Moderator yang bisa memberi approver", "Only Admin/Moderator can grant approvers"))
             return
         }
         viewModelScope.launch {
@@ -939,7 +940,7 @@ class OfficeViewModel @Inject constructor(
 
     fun revokeApprover(ticketId: String, approverId: String) {
         if (_state.value.currentRole != Role.ADMIN && _state.value.currentRole != Role.MODERATOR) {
-            _state.value = _state.value.copy(error = "Only Admin/Moderator can revoke approvers")
+            _state.value = _state.value.copy(error = AppLanguage.t("Hanya Admin/Moderator yang bisa mencabut approver", "Only Admin/Moderator can revoke approvers"))
             return
         }
         viewModelScope.launch {
@@ -951,7 +952,7 @@ class OfficeViewModel @Inject constructor(
 
     fun grantRoomApprover(roomId: String, userOrAgentId: String, scope: String = "ticket") {
         if (_state.value.currentRole != Role.ADMIN && _state.value.currentRole != Role.MODERATOR) {
-            _state.value = _state.value.copy(error = "Only Admin/Moderator can grant approvers")
+            _state.value = _state.value.copy(error = AppLanguage.t("Hanya Admin/Moderator yang bisa memberi approver", "Only Admin/Moderator can grant approvers"))
             return
         }
         viewModelScope.launch {
@@ -971,7 +972,7 @@ class OfficeViewModel @Inject constructor(
 
     fun revokeRoomApprover(roomId: String, userOrAgentId: String) {
         if (_state.value.currentRole != Role.ADMIN && _state.value.currentRole != Role.MODERATOR) {
-            _state.value = _state.value.copy(error = "Only Admin/Moderator can revoke approvers")
+            _state.value = _state.value.copy(error = AppLanguage.t("Hanya Admin/Moderator yang bisa mencabut approver", "Only Admin/Moderator can revoke approvers"))
             return
         }
         viewModelScope.launch {
@@ -1004,7 +1005,7 @@ class OfficeViewModel @Inject constructor(
             is SmartSwitchUseCase.Pick.NoQuotaData -> {
                 _state.value = _state.value.copy(
                     smartSwitchMention = null,
-                    notice = "Smart Switch: no agent has quota data — cannot pick",
+                    notice = AppLanguage.t("Smart Switch: tidak ada agen dengan data kuota — tidak bisa memilih", "Smart Switch: no agent has quota data — cannot pick"),
                 )
             }
         }

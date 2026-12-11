@@ -1,5 +1,6 @@
 package com.bubu.agentworkspace.ui.office
 
+import com.bubu.agentworkspace.ui.settings.AppLanguage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bubu.agentworkspace.data.local.dao.AgentDao
@@ -91,10 +92,10 @@ class CollaborationViewModel @Inject constructor(
         val commander = agentById(commanderId)
         val delegates = delegateIds.mapNotNull { agentById(it) }.filter { it.id != commanderId }
         when {
-            task.isBlank() -> _error.value = "Task is empty"
-            commander == null -> _error.value = "Pick a commander agent"
-            delegates.isEmpty() -> _error.value = "Pick at least one delegate (not the commander)"
-            else -> runInScope("Commander run started") {
+            task.isBlank() -> _error.value = AppLanguage.t("Tugas kosong", "Task is empty")
+            commander == null -> _error.value = AppLanguage.t("Pilih agen commander", "Pick a commander agent")
+            delegates.isEmpty() -> _error.value = AppLanguage.t("Pilih minimal satu delegasi (bukan commander)", "Pick at least one delegate (not the commander)")
+            else -> runInScope(AppLanguage.t("Run commander dimulai", "Commander run started")) {
                 collaborationUseCase.runCommander(_roomId.value ?: return@runInScope, commander, delegates, task.trim(), rounds)
             }
         }
@@ -103,9 +104,9 @@ class CollaborationViewModel @Inject constructor(
     fun startRelay(agentIdsInOrder: List<String>, task: String) {
         val ordered = agentIdsInOrder.mapNotNull { agentById(it) }
         when {
-            task.isBlank() -> _error.value = "Task is empty"
-            ordered.size < 2 -> _error.value = "Relay needs at least 2 agents, in order"
-            else -> runInScope("Relay started") {
+            task.isBlank() -> _error.value = AppLanguage.t("Tugas kosong", "Task is empty")
+            ordered.size < 2 -> _error.value = AppLanguage.t("Relay butuh minimal 2 agen, berurutan", "Relay needs at least 2 agents, in order")
+            else -> runInScope(AppLanguage.t("Relay dimulai", "Relay started")) {
                 collaborationUseCase.runRelay(_roomId.value ?: return@runInScope, ordered, task.trim())
             }
         }
@@ -114,9 +115,9 @@ class CollaborationViewModel @Inject constructor(
     fun startParallel(agentIds: List<String>, question: String) {
         val picked = agentIds.mapNotNull { agentById(it) }
         when {
-            question.isBlank() -> _error.value = "Question is empty"
-            picked.isEmpty() -> _error.value = "Pick at least one agent"
-            else -> runInScope("Parallel discussion started") {
+            question.isBlank() -> _error.value = AppLanguage.t("Pertanyaan kosong", "Question is empty")
+            picked.isEmpty() -> _error.value = AppLanguage.t("Pilih minimal satu agen", "Pick at least one agent")
+            else -> runInScope(AppLanguage.t("Diskusi paralel dimulai", "Parallel discussion started")) {
                 collaborationUseCase.runParallel(_roomId.value ?: return@runInScope, picked, question.trim())
             }
         }
@@ -126,10 +127,10 @@ class CollaborationViewModel @Inject constructor(
         val author = agentById(authorId)
         val reviewer = agentById(reviewerId)
         when {
-            task.isBlank() -> _error.value = "Task is empty"
-            author == null -> _error.value = "Pick an author agent"
-            reviewer == null -> _error.value = "Pick a reviewer agent"
-            else -> runInScope("Review started") {
+            task.isBlank() -> _error.value = AppLanguage.t("Tugas kosong", "Task is empty")
+            author == null -> _error.value = AppLanguage.t("Pilih agen penulis", "Pick an author agent")
+            reviewer == null -> _error.value = AppLanguage.t("Pilih agen reviewer", "Pick a reviewer agent")
+            else -> runInScope(AppLanguage.t("Review dimulai", "Review started")) {
                 collaborationUseCase.runReview(
                     _roomId.value ?: return@runInScope, author, reviewer, task.trim(),
                     ticketId?.trim()?.takeIf { it.isNotEmpty() },
@@ -141,11 +142,11 @@ class CollaborationViewModel @Inject constructor(
     private fun runInScope(startedNotice: String, block: suspend () -> Unit) {
         val roomId = _roomId.value
         if (roomId == null) {
-            _error.value = "No channel selected"
+            _error.value = AppLanguage.t("Belum ada channel dipilih", "No channel selected")
             return
         }
         if (_busy.value) {
-            _error.value = "A collaboration run is already in progress"
+            _error.value = AppLanguage.t("Run kolaborasi sedang berjalan", "A collaboration run is already in progress")
             return
         }
         _error.value = null
@@ -154,11 +155,11 @@ class CollaborationViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 block()
-                _notice.value = "Run finished — see the run card below"
+                _notice.value = AppLanguage.t("Run selesai — lihat kartu run di bawah", "Run finished — see the run card below")
             } catch (e: IllegalArgumentException) {
-                _error.value = e.message ?: "Invalid collaboration setup"
+                _error.value = e.message ?: AppLanguage.t("Pengaturan kolaborasi tidak valid", "Invalid collaboration setup")
             } catch (_: Exception) {
-                _error.value = "Collaboration run failed (error)"
+                _error.value = AppLanguage.t("Run kolaborasi gagal (error)", "Collaboration run failed (error)")
             } finally {
                 _busy.value = false
             }

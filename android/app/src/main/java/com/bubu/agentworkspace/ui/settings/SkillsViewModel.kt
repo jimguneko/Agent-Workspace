@@ -97,7 +97,7 @@ class SkillsViewModel @Inject constructor(
             )
             skillDao.insert(skill)
             auditLogger.log("skill.created", actorId, skill.id, "skill", if (isShared) "shared" else "private")
-            _state.value = _state.value.copy(error = null, notice = "Skill ${skill.name} created")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Skill ${skill.name} dibuat", "Skill ${skill.name} created"))
         }
     }
 
@@ -120,7 +120,7 @@ class SkillsViewModel @Inject constructor(
                 ),
             )
             auditLogger.log("skill.updated", actorId, skill.id, "skill", "")
-            _state.value = _state.value.copy(error = null, notice = "Skill updated")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Skill diperbarui", "Skill updated"))
         }
     }
 
@@ -128,7 +128,7 @@ class SkillsViewModel @Inject constructor(
         viewModelScope.launch {
             skillDao.delete(skill.id)
             auditLogger.log("skill.deleted", actorId, skill.id, "skill", "")
-            _state.value = _state.value.copy(error = null, notice = "Skill ${skill.name} deleted")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Skill ${skill.name} dihapus", "Skill ${skill.name} deleted"))
         }
     }
 
@@ -136,7 +136,7 @@ class SkillsViewModel @Inject constructor(
         viewModelScope.launch {
             skillDao.assign(AgentSkillCrossRef(agentId, skillId))
             auditLogger.log("skill.assigned", actorId, skillId, "skill", "agent=$agentId")
-            _state.value = _state.value.copy(error = null, notice = "Skill assigned")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Skill dipasang", "Skill assigned"))
         }
     }
 
@@ -144,7 +144,7 @@ class SkillsViewModel @Inject constructor(
         viewModelScope.launch {
             skillDao.unassign(agentId, skillId)
             auditLogger.log("skill.unassigned", actorId, skillId, "skill", "agent=$agentId")
-            _state.value = _state.value.copy(error = null, notice = "Skill removed from agent")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Skill dilepas dari agen", "Skill removed from agent"))
         }
     }
 
@@ -155,13 +155,13 @@ class SkillsViewModel @Inject constructor(
      */
     fun transfer(skillId: String, fromAgentId: String, toAgentId: String) {
         if (fromAgentId == toAgentId) {
-            _state.value = _state.value.copy(error = "Transfer target is the same agent")
+            _state.value = _state.value.copy(error = AppLanguage.t("Tujuan transfer adalah agen yang sama", "Transfer target is the same agent"))
             return
         }
         viewModelScope.launch {
             skillDao.assign(AgentSkillCrossRef(toAgentId, skillId))
             auditLogger.log("skill.transferred", actorId, skillId, "skill", "$fromAgentId->$toAgentId (copy)")
-            _state.value = _state.value.copy(error = null, notice = "Skill copied to the other agent (source kept its copy)")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Skill disalin ke agen lain (sumber tetap punya salinannya)", "Skill copied to the other agent (source kept its copy)"))
         }
     }
 

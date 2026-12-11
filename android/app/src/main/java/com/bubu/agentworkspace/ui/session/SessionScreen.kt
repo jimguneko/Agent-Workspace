@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.KeepAlive
+import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
 
 /**
  * Session screen (doc 03 §3 + §6): per-agent keep-alive toggles and
@@ -58,26 +61,43 @@ fun SessionScreen(
     onChangePin: (() -> Unit)? = null,
     onSwitchToBiometric: (() -> Unit)? = null,
     onSwitchToPin: (() -> Unit)? = null,
+    isIndonesian: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier, contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(16.dp)) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 1024.dp).fillMaxWidth().fillMaxHeight().padding(16.dp)) {
         Text("Session", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
             Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("App lock", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(if (isIndonesian) "Kunci aplikasi" else "App lock", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Switch(
                         checked = lockEnabled,
                         onCheckedChange = { onLockToggle?.invoke(it) },
                         enabled = onLockToggle != null,
                     )
                 }
+                // lockMethodLabel arrives from the caller as "PIN" or
+                // "Fingerprint / face"; only the display text is localized,
+                // the comparisons below keep using the caller values.
+                val lockMethodDisplay = if (isIndonesian && lockMethodLabel == "Fingerprint / face") {
+                    "Sidik jari / wajah"
+                } else {
+                    lockMethodLabel
+                }
                 Text(
                     if (lockEnabled) {
-                        "Locked on every app start (and after 60 s in background). " +
-                            "Method: ${lockMethodLabel ?: "—"}."
+                        if (isIndonesian) {
+                            "Terkunci setiap aplikasi dibuka (dan setelah 60 dtk di latar belakang). " +
+                                "Metode: ${lockMethodDisplay ?: "—"}."
+                        } else {
+                            "Locked on every app start (and after 60 s in background). " +
+                                "Method: ${lockMethodDisplay ?: "—"}."
+                        }
+                    } else if (isIndonesian) {
+                        "Kunci aplikasi mati. Siapa pun yang membuka aplikasi dapat melihat agen dan API key Anda. " +
+                            "Aktifkan untuk mewajibkan sidik jari, wajah, atau PIN."
                     } else {
                         "App lock is off. Anyone opening the app sees your agents and API keys. " +
                             "Turn it on to require fingerprint, face, or a PIN."
@@ -88,20 +108,20 @@ fun SessionScreen(
                     Spacer(Modifier.height(8.dp))
                     Column {
                         if (lockMethodLabel == "PIN") {
-                            androidx.compose.material3.TextButton(onClick = { onChangePin?.invoke() }) { Text("Change PIN") }
+                            androidx.compose.material3.TextButton(onClick = { onChangePin?.invoke() }) { Text(if (isIndonesian) "Ganti PIN" else "Change PIN") }
                             if (biometricAvailable) {
-                                androidx.compose.material3.TextButton(onClick = { onSwitchToBiometric?.invoke() }) { Text("Use fingerprint / face") }
+                                androidx.compose.material3.TextButton(onClick = { onSwitchToBiometric?.invoke() }) { Text(if (isIndonesian) "Gunakan sidik jari / wajah" else "Use fingerprint / face") }
                             }
                         }
                         if (lockMethodLabel == "Fingerprint / face") {
-                            androidx.compose.material3.TextButton(onClick = { onSwitchToPin?.invoke() }) { Text("Use PIN instead") }
+                            androidx.compose.material3.TextButton(onClick = { onSwitchToPin?.invoke() }) { Text(if (isIndonesian) "Gunakan PIN saja" else "Use PIN instead") }
                         }
                     }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
             Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Keep-alive (global)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -109,26 +129,32 @@ fun SessionScreen(
                 }
                 if (globalEnabled) {
                     Text(
-                        "Battery warning: keep-alive keeps a foreground service running and " +
-                            "uses battery and data. The service stays visible in notifications.",
+                        if (isIndonesian) {
+                            "Peringatan baterai: keep-alive menjalankan layanan foreground dan " +
+                                "memakai baterai serta data. Layanan tetap terlihat di notifikasi."
+                        } else {
+                            "Battery warning: keep-alive keeps a foreground service running and " +
+                                "uses battery and data. The service stays visible in notifications."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                     Spacer(Modifier.height(8.dp))
                     IntervalPicker(
-                        label = "Heartbeat interval",
+                        label = if (isIndonesian) "Interval heartbeat" else "Heartbeat interval",
+                        isIndonesian = isIndonesian,
                         selectedMinutes = globalIntervalMinutes,
                         onSelect = { onGlobalChange(true, it) },
                     )
                 } else {
-                    Text("Keep-alive is off (default). Sessions may time out when idle.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (isIndonesian) "Keep-alive mati (bawaan). Sesi dapat berakhir saat tidak aktif." else "Keep-alive is off (default). Sessions may time out when idle.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
             items(agents) { agent ->
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                             Text("${agent.name} — ${agent.status}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -139,12 +165,15 @@ fun SessionScreen(
                             )
                         }
                         Text(
-                            "Last seen: ${agent.lastSeenAtMillis?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it)) } ?: "never"}" +
-                                if (agent.isAway()) " • away (idle > 30 min)" else "",
+                            (if (isIndonesian) "Terakhir terlihat: " else "Last seen: ") +
+                                "${agent.lastSeenAtMillis?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it)) } ?: if (isIndonesian) "tidak pernah" else "never"}" +
+                                if (agent.isAway()) {
+                                    if (isIndonesian) " • sedang pergi (tidak aktif > 30 menit)" else " • away (idle > 30 min)"
+                                } else "",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { onLogout(agent.id) }) { Text("Logout session") }
+                        OutlinedButton(onClick = { onLogout(agent.id) }) { Text(if (isIndonesian) "Keluar dari sesi" else "Logout session") }
                     }
                 }
             }
@@ -155,11 +184,11 @@ fun SessionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IntervalPicker(label: String, selectedMinutes: Int, onSelect: (Int) -> Unit) {
+private fun IntervalPicker(label: String, selectedMinutes: Int, onSelect: (Int) -> Unit, isIndonesian: Boolean = true) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         OutlinedTextField(
-            value = if (selectedMinutes == 0) "Off" else "Every $selectedMinutes min",
+            value = if (selectedMinutes == 0) { if (isIndonesian) "Mati" else "Off" } else if (isIndonesian) "Setiap $selectedMinutes menit" else "Every $selectedMinutes min",
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
@@ -169,7 +198,7 @@ private fun IntervalPicker(label: String, selectedMinutes: Int, onSelect: (Int) 
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             for (minutes in KeepAlive.INTERVALS_MINUTES.filter { it > 0 }) {
                 DropdownMenuItem(
-                    text = { Text("Every $minutes min") },
+                    text = { Text(if (isIndonesian) "Setiap $minutes menit" else "Every $minutes min") },
                     onClick = { onSelect(minutes); expanded = false },
                 )
             }

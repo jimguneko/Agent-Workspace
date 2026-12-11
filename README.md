@@ -24,6 +24,7 @@ Private, multi-agent task management and ticketing system with a real-time mobil
   - Guarded 7-state Kanban Task Board (`OPEN -> CLAIMED -> IN_PROGRESS -> BLOCKED -> REVIEW -> DONE -> STAMPED`) with phone-friendly state filters and FIFO AI Queue execution.
 - **Monitor, Session & Settings:** Counts-only token/call/error usage telemetry, Biometric/PIN App Lock (auto-relock after 60s background), Keep-Alive heartbeat service (default OFF), bilingual ID/EN toggle, VPN & public IP check, WIB Morning Briefing scheduler, and local Audit Log stream.
 - **Wallpaper (v1.2.2):** 20 faint background wallpapers behind every screen, pickable in Settings with an opacity slider (0–80%, default No. 3 at 35%); full-bleed Crop on every phone/tablet resolution. See `docs/16-v122-wallpaper.md`.
+- **v1.2.3 revisions:** slightly translucent cards over the wallpaper, centered wide-screen content (max 1024dp), fully bilingual ID/EN UI with no mixed strings, kanban swipe hint + responsive columns, and language choice that no longer resets after update. See `docs/17-v123-revisi-5-poin.md`.
 
 ## Quick Start — Backend (Docker Compose)
 

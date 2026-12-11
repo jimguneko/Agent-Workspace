@@ -32,6 +32,7 @@ fun ChannelSidebar(
     canCreateChannel: Boolean,
     onSelectChannel: (String) -> Unit,
     onCreateChannel: () -> Unit,
+    isIndonesian: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.padding(12.dp)) {
@@ -44,7 +45,7 @@ fun ChannelSidebar(
             if (dms.isNotEmpty()) {
                 item {
                     Text(
-                        "Direct messages",
+                        if (isIndonesian) "Pesan langsung" else "Direct messages",
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                     )

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -54,6 +56,8 @@ import com.bubu.agentworkspace.ui.broadcast.BroadcastDeliveryReportDialog
 import com.bubu.agentworkspace.ui.broadcast.BroadcastDialog
 import com.bubu.agentworkspace.ui.common.AvatarImage
 import com.bubu.agentworkspace.ui.monitor.quotaResetCountdown
+import com.bubu.agentworkspace.ui.wallpaper.LocalDialogAlpha
+import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
 import kotlinx.coroutines.delay
 
 /**
@@ -91,9 +95,9 @@ fun DashboardScreen(
     var agentToDelete by remember { mutableStateOf<Agent?>(null) }
     var showBroadcast by remember { mutableStateOf(false) }
 
-    Box(modifier, contentAlignment = Alignment.TopCenter) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(16.dp),
+        Modifier.widthIn(max = 1024.dp).fillMaxWidth().fillMaxHeight().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -107,7 +111,7 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(onClick = { viewModel.refresh() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh", maxLines = 1) }
+                OutlinedButton(onClick = { viewModel.refresh() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (isIndonesian) "Muat ulang" else "Refresh", maxLines = 1) }
             }
             Spacer(Modifier.height(6.dp))
             // v1.2.1: on phones (<600dp) the three actions stack so no
@@ -121,7 +125,7 @@ fun DashboardScreen(
                             enabled = agents.size < DashboardViewModel.MAX_AGENTS,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
-                            Text(if (isIndonesian) "+ Tambah Akun" else "Add Account", maxLines = 1)
+                            Text(if (isIndonesian) "+ Tambah Akun" else "+ Add Account", maxLines = 1)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -146,7 +150,7 @@ fun DashboardScreen(
                             enabled = agents.size < DashboardViewModel.MAX_AGENTS,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) {
-                            Text(if (isIndonesian) "+ Tambah Akun" else "Add Account", maxLines = 1)
+                            Text(if (isIndonesian) "+ Tambah Akun" else "+ Add Account", maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { showBroadcast = true },
@@ -166,7 +170,7 @@ fun DashboardScreen(
             }
             if (pendingCount > 0) {
                 Spacer(Modifier.height(8.dp))
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                     Text(
                         if (isIndonesian) "$pendingCount tiket menunggu review / tindakan"
                         else "$pendingCount tasks waiting for review / action",
@@ -183,6 +187,7 @@ fun DashboardScreen(
         }
         items(agents, key = { it.id }) { agent ->
             AgentCard(
+                isIndonesian = isIndonesian,
                 agent = agent,
                 isWorking = workingAgentIds.contains(agent.id),
                 isSmartPick = smartPickId == agent.id,
@@ -211,6 +216,7 @@ fun DashboardScreen(
 
     if (showAdd) {
         AgentFormDialog(
+            isIndonesian = isIndonesian,
             title = if (isIndonesian) "Tambah Akun Agen" else "Add Account",
             existing = null,
             defaultModelFor = viewModel::defaultModelFor,
@@ -235,6 +241,7 @@ fun DashboardScreen(
 
     agentToEdit?.let { editing ->
         AgentFormDialog(
+            isIndonesian = isIndonesian,
             title = "Edit ${editing.name}",
             existing = editing,
             defaultModelFor = viewModel::defaultModelFor,
@@ -260,6 +267,7 @@ fun DashboardScreen(
 
     if (showBroadcast) {
         BroadcastDialog(
+            isIndonesian = isIndonesian,
             agents = agents,
             onSend = { body, ids ->
                 viewModel.sendBroadcast(body, ids)
@@ -271,6 +279,7 @@ fun DashboardScreen(
 
     broadcastReport?.let { report ->
         BroadcastDeliveryReportDialog(
+            isIndonesian = isIndonesian,
             report = report,
             agentNames = agents.associate { it.id to it.name },
             onDismiss = { viewModel.clearBroadcastReport() },
@@ -280,13 +289,14 @@ fun DashboardScreen(
     agentToDelete?.let { agent ->
         AlertDialog(
             onDismissRequest = { agentToDelete = null },
-            title = { Text("Delete ${agent.name}?") },
-            text = { Text("This removes the agent, its session and its Keystore entry. This cannot be undone.") },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
+            title = { Text(if (isIndonesian) "Hapus ${agent.name}?" else "Delete ${agent.name}?") },
+            text = { Text(if (isIndonesian) "Ini menghapus agen, sesinya, dan entri Keystore-nya. Tindakan ini tidak dapat dibatalkan." else "This removes the agent, its session and its Keystore entry. This cannot be undone.") },
             confirmButton = {
-                TextButton(onClick = { viewModel.deleteAgent(agent); agentToDelete = null }) { Text("Delete") }
+                TextButton(onClick = { viewModel.deleteAgent(agent); agentToDelete = null }) { Text(if (isIndonesian) "Hapus" else "Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { agentToDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { agentToDelete = null }) { Text(if (isIndonesian) "Batal" else "Cancel") }
             },
         )
     }
@@ -294,6 +304,7 @@ fun DashboardScreen(
 
 @Composable
 private fun AgentCard(
+    isIndonesian: Boolean = true,
     agent: Agent,
     isWorking: Boolean = false,
     isSmartPick: Boolean = false,
@@ -313,7 +324,7 @@ private fun AgentCard(
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
         label = "working-alpha",
     )
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AvatarImage(
@@ -327,14 +338,14 @@ private fun AgentCard(
                         Text(agent.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (isSmartPick) {
                             Text(
-                                "★ Smart pick",
+                                if (isIndonesian) "★ Pilihan cerdas" else "★ Smart pick",
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.padding(end = 8.dp),
                             )
                         }
                         if (isWorking) {
                             Text(
-                                "● Working",
+                                if (isIndonesian) "● Bekerja" else "● Working",
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.graphicsLayer { alpha = pulseAlpha },
                             )
@@ -350,7 +361,7 @@ private fun AgentCard(
                     }
                     Text(
                         "${agent.provider} • ${agent.status} • " +
-                            (if (agent.hasApiKey) "🔑 Key ready" else "⚠️ No API key") +
+                            (if (agent.hasApiKey) { if (isIndonesian) "🔑 Kunci siap" else "🔑 Key ready" } else { if (isIndonesian) "⚠️ Tidak ada API key" else "⚠️ No API key" }) +
                             (agent.proxyUrl?.let { " • Proxy" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -361,7 +372,7 @@ private fun AgentCard(
             // A bar only renders when a limit is set; an agent with no
             // limit shows its used count (unlimited) or "—" when it has
             // no quota data at all — never a fake bar.
-            val resetText = quotaResetCountdown(agent.quotaResetsAtMillis, nowMillis)
+            val resetText = quotaResetCountdown(agent.quotaResetsAtMillis, nowMillis, isIndonesian)
                 ?.let { " • $it" } ?: " • reset: —"
             val limit = agent.quotaLimit
             if (limit != null && limit > 0) {
@@ -369,33 +380,35 @@ private fun AgentCard(
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                 Text(
-                    "Quota: ${agent.quotaUsed} / $limit (${(fraction * 100).toInt()}%)$resetText",
+                    (if (isIndonesian) "Kuota: " else "Quota: ") +
+                        "${agent.quotaUsed} / $limit (${(fraction * 100).toInt()}%)$resetText",
                     style = MaterialTheme.typography.bodySmall,
                 )
             } else if (agent.quotaUsed > 0 || agent.quotaResetsAtMillis != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Quota used: ${agent.quotaUsed} (unlimited)$resetText",
+                    if (isIndonesian) "Kuota terpakai: ${agent.quotaUsed} (tanpa batas)$resetText"
+                    else "Quota used: ${agent.quotaUsed} (unlimited)$resetText",
                     style = MaterialTheme.typography.bodySmall,
                 )
             } else {
                 Spacer(Modifier.height(8.dp))
-                Text("Quota: —", style = MaterialTheme.typography.bodySmall)
+                Text(if (isIndonesian) "Kuota: —" else "Quota: —", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(8.dp))
             // Two compact rows so narrow phone screens never clip buttons.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Detail", maxLines = 1) }
-                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Edit / Key", maxLines = 1) }
+                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (isIndonesian) "Edit / Kunci" else "Edit / Key", maxLines = 1) }
                 OutlinedButton(onClick = onPing, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Ping", maxLines = 1) }
             }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = onLogout, enabled = agent.hasApiKey, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text("Logout Key", maxLines = 1)
+                    Text(if (isIndonesian) "Logout Kunci" else "Logout Key", maxLines = 1)
                 }
                 OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text("Delete", maxLines = 1)
+                    Text(if (isIndonesian) "Hapus" else "Delete", maxLines = 1)
                 }
             }
         }
@@ -418,6 +431,7 @@ private data class AgentFormData(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AgentFormDialog(
+    isIndonesian: Boolean = true,
     title: String,
     existing: Agent?,
     defaultModelFor: (Provider) -> String,
@@ -438,6 +452,7 @@ private fun AgentFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
         title = { Text(title) },
         text = {
             Column(
@@ -447,7 +462,7 @@ private fun AgentFormDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Agent name") },
+                    label = { Text(if (isIndonesian) "Nama agen" else "Agent name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -463,14 +478,14 @@ private fun AgentFormDialog(
                         value = provider.name,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Provider (all 5 supported)") },
+                        label = { Text(if (isIndonesian) "Provider (kelima provider didukung)" else "Provider (all 5 supported)") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         Provider.entries.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text("${p.name} (default: ${defaultModelFor(p)})") },
+                                text = { Text("${p.name} (${if (isIndonesian) "bawaan" else "default"}: ${defaultModelFor(p)})") },
                                 onClick = { provider = p; expanded = false },
                             )
                         }
@@ -481,8 +496,13 @@ private fun AgentFormDialog(
                     onValueChange = { apiKey = it },
                     label = {
                         Text(
-                            if (existing?.hasApiKey == true) "New API key (kosongkan jika tidak diganti)"
-                            else "API key (disimpan di Android Keystore)",
+                            if (existing?.hasApiKey == true) {
+                                if (isIndonesian) "API key baru (kosongkan jika tidak diganti)"
+                                else "New API key (leave blank to keep current)"
+                            } else {
+                                if (isIndonesian) "API key (disimpan di Android Keystore)"
+                                else "API key (stored in Android Keystore)"
+                            },
                         )
                     },
                     visualTransformation = PasswordVisualTransformation(),
@@ -492,21 +512,21 @@ private fun AgentFormDialog(
                 OutlinedTextField(
                     value = rolePrompt,
                     onValueChange = { rolePrompt = it },
-                    label = { Text("Role / System Prompt (opsional)") },
+                    label = { Text(if (isIndonesian) "Prompt Peran / Sistem (opsional)" else "Role / System Prompt (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = modelName,
                     onValueChange = { modelName = it },
-                    label = { Text("Model (kosong = ${defaultModelFor(provider)})") },
+                    label = { Text(if (isIndonesian) "Model (kosong = ${defaultModelFor(provider)})" else "Model (empty = ${defaultModelFor(provider)})") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = proxyUrl,
                     onValueChange = { proxyUrl = it },
-                    label = { Text("Proxy per akun (opsional, mis. http://host:8080)") },
+                    label = { Text(if (isIndonesian) "Proxy per akun (opsional, mis. http://host:8080)" else "Proxy per account (optional, e.g. http://host:8080)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -525,10 +545,11 @@ private fun AgentFormDialog(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = canSelfApprove, onCheckedChange = { canSelfApprove = it })
-                    Text("Allow self-approve (4-eyes override)", style = MaterialTheme.typography.bodySmall)
+                    Text(if (isIndonesian) "Izinkan persetujuan sendiri (override 4 mata)" else "Allow self-approve (4-eyes override)", style = MaterialTheme.typography.bodySmall)
                 }
                 Text(
-                    "API key dienkripsi AES-256/GCM di Android Keystore — tidak pernah masuk ke database Room atau log.",
+                    if (isIndonesian) "API key dienkripsi AES-256/GCM di Android Keystore — tidak pernah masuk ke database Room atau log."
+                    else "The API key is encrypted with AES-256/GCM in the Android Keystore — it never enters the Room database or logs.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -551,8 +572,8 @@ private fun AgentFormDialog(
                         ),
                     )
                 },
-            ) { Text(if (existing == null) "Add" else "Save") }
+            ) { Text(if (existing == null) { if (isIndonesian) "Tambah" else "Add" } else { if (isIndonesian) "Simpan" else "Save" }) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (isIndonesian) "Batal" else "Cancel") } },
     )
 }

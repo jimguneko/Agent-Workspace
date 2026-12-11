@@ -1,5 +1,6 @@
 package com.bubu.agentworkspace.ui.office
 
+import com.bubu.agentworkspace.ui.settings.AppLanguage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
@@ -65,7 +66,7 @@ class KnowledgeViewModel @Inject constructor(
         val t = title.trim()
         val b = bodyMd.trim()
         if (t.isEmpty() || b.isEmpty()) {
-            _state.value = _state.value.copy(error = "Title and body are required")
+            _state.value = _state.value.copy(error = AppLanguage.t("Judul dan isi wajib diisi", "Title and body are required"))
             return
         }
         viewModelScope.launch {
@@ -82,7 +83,7 @@ class KnowledgeViewModel @Inject constructor(
             )
             knowledgeDao.insert(entry)
             auditLogger.log("knowledge.created", actorId, entry.id, "knowledge", if (isGlobal) "global" else "room")
-            _state.value = _state.value.copy(error = null, notice = "Knowledge entry created")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Entri pengetahuan dibuat", "Knowledge entry created"))
         }
     }
 
@@ -100,7 +101,7 @@ class KnowledgeViewModel @Inject constructor(
                     )
                     knowledgeDao.update(updated)
                     auditLogger.log("knowledge.appended", actorId, entry.id, "knowledge", "")
-                    _state.value = _state.value.copy(error = null, notice = "Appended to ${entry.title}")
+                    _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Ditambahkan ke ${entry.title}", "Appended to ${entry.title}"))
                 }
             }
         }
@@ -121,7 +122,7 @@ class KnowledgeViewModel @Inject constructor(
                     )
                     knowledgeDao.update(updated)
                     auditLogger.log("knowledge.rewritten", actorId, entry.id, "knowledge", "")
-                    _state.value = _state.value.copy(error = null, notice = "Rewrote ${entry.title} (Undo available)")
+                    _state.value = _state.value.copy(error = null, notice = AppLanguage.t("${entry.title} ditulis ulang (Undo tersedia)", "Rewrote ${entry.title} (Undo available)"))
                 }
             }
         }
@@ -130,12 +131,12 @@ class KnowledgeViewModel @Inject constructor(
     fun undoRewrite(entry: KnowledgeEntryEntity) {
         viewModelScope.launch {
             val restored = knowledgeUseCase.undoRewrite(entry.toDomain(), System.currentTimeMillis()) ?: run {
-                _state.value = _state.value.copy(error = "Nothing to undo for ${entry.title}")
+                _state.value = _state.value.copy(error = AppLanguage.t("Tidak ada yang bisa di-undo untuk ${entry.title}", "Nothing to undo for ${entry.title}"))
                 return@launch
             }
             knowledgeDao.update(entry.copy(bodyMd = restored.bodyMd, previousBodyMd = null, updatedAtMillis = restored.updatedAtMillis))
             auditLogger.log("knowledge.undo", actorId, entry.id, "knowledge", "")
-            _state.value = _state.value.copy(error = null, notice = "Undid rewrite of ${entry.title}")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("Penulisan ulang ${entry.title} dibatalkan", "Undid rewrite of ${entry.title}"))
         }
     }
 
@@ -143,7 +144,7 @@ class KnowledgeViewModel @Inject constructor(
         viewModelScope.launch {
             knowledgeDao.delete(entry.id)
             auditLogger.log("knowledge.deleted", actorId, entry.id, "knowledge", "")
-            _state.value = _state.value.copy(error = null, notice = "Deleted ${entry.title}")
+            _state.value = _state.value.copy(error = null, notice = AppLanguage.t("${entry.title} dihapus", "Deleted ${entry.title}"))
         }
     }
 

@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -32,6 +31,7 @@ import com.bubu.agentworkspace.domain.model.AttachmentKind
 import com.bubu.agentworkspace.domain.model.ChatMessage
 import com.bubu.agentworkspace.domain.model.ComposerAttachment
 import com.bubu.agentworkspace.domain.model.MentionTarget
+import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
 
 @Composable
 fun ChatMessageList(
@@ -39,11 +39,12 @@ fun ChatMessageList(
     onReply: (String) -> Unit,
     onJumpToQuoted: (String) -> Unit,
     onAck: (String) -> Unit,
+    isIndonesian: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(modifier) {
         items(messages, key = { it.id }) { message ->
-            ChatBubble(message, onReply, onJumpToQuoted, onAck)
+            ChatBubble(message, onReply, onJumpToQuoted, onAck, isIndonesian)
         }
     }
 }
@@ -54,6 +55,7 @@ fun ChatBubble(
     onReply: (String) -> Unit,
     onJumpToQuoted: (String) -> Unit,
     onAck: (String) -> Unit,
+    isIndonesian: Boolean = true,
 ) {
     val containerColor = when (message.senderType) {
         "system" -> MaterialTheme.colorScheme.surfaceVariant
@@ -62,15 +64,23 @@ fun ChatBubble(
     }
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = translucentCardColors(containerColor),
     ) {
         Column(Modifier.padding(10.dp)) {
-            Text("${message.senderName} • ${message.senderType}", style = MaterialTheme.typography.labelMedium)
+            Text(
+                "${message.senderName} • " + when (message.senderType) {
+                    "system" -> if (isIndonesian) "Sistem" else "System"
+                    "agent" -> if (isIndonesian) "Agen" else "Agent"
+                    "human" -> if (isIndonesian) "Pengguna" else "User"
+                    else -> message.senderType
+                },
+                style = MaterialTheme.typography.labelMedium,
+            )
             message.replyTo?.let { quoted ->
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                         .clickable { onJumpToQuoted(quoted.messageId) },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    colors = translucentCardColors(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Column(Modifier.padding(8.dp)) {
                         Text("↩ ${quoted.authorName}", style = MaterialTheme.typography.labelSmall)
@@ -94,9 +104,9 @@ fun ChatBubble(
                 message.attachments.forEach { attachment ->
                     Text(
                         when (attachment.kind) {
-                            AttachmentKind.FILE -> "📎 ${attachment.displayName?.takeIf { it.isNotBlank() } ?: "file"}"
-                            AttachmentKind.TICKET -> "🎫 Ticket: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: attachment.ref}"
-                            AttachmentKind.TASK -> "✅ Task created: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: "Task"}"
+                            AttachmentKind.FILE -> "📎 ${attachment.displayName?.takeIf { it.isNotBlank() } ?: if (isIndonesian) "berkas" else "file"}"
+                            AttachmentKind.TICKET -> "🎫 ${if (isIndonesian) "Tiket" else "Ticket"}: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: attachment.ref}"
+                            AttachmentKind.TASK -> "✅ ${if (isIndonesian) "Tugas dibuat" else "Task created"}: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: "Task"}"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 4.dp),
@@ -104,7 +114,7 @@ fun ChatBubble(
                 }
             }
             Row {
-                TextButton(onClick = { onReply(message.id) }) { Text("Reply") }
+                TextButton(onClick = { onReply(message.id) }) { Text(if (isIndonesian) "Balas" else "Reply") }
                 val ackLabel = if (message.acknowledgedBy.isEmpty()) "Ack" else "Ack (${message.acknowledgedBy.size})"
                 TextButton(onClick = { onAck(message.id) }) { Text(ackLabel) }
             }
@@ -137,6 +147,7 @@ fun StickyComposer(
     /** Agent NAME to @-mention into the text (set by Smart Switch); consumed once. */
     insertMention: String? = null,
     onInsertMentionConsumed: () -> Unit = {},
+    isIndonesian: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var text by remember { mutableStateOf("") }
@@ -157,14 +168,15 @@ fun StickyComposer(
     Column(modifier.fillMaxWidth().padding(8.dp)) {
         if (replyingTo != null) {
             Row {
-                Text("Replying to message…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = onCancelReply) { Text("Cancel") }
+                Text(if (isIndonesian) "Membalas pesan…" else "Replying to message…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onCancelReply) { Text(if (isIndonesian) "Batal" else "Cancel") }
             }
         }
         if (attachments.isNotEmpty()) {
             attachments.forEach { attachment ->
                 Text(
-                    "Attached: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: attachment.kind.name}",
+                    (if (isIndonesian) "Terlampir: " else "Attached: ") +
+                        (attachment.displayName?.takeIf { it.isNotBlank() } ?: attachment.kind.name),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -190,7 +202,7 @@ fun StickyComposer(
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("Message… @ai, @NamaAgen, @all") },
+                placeholder = { Text(if (isIndonesian) "Pesan… @ai, @NamaAgen, @all" else "Message… @ai, @AgentName, @all") },
                 modifier = Modifier.weight(1f),
             )
             Button(
@@ -201,13 +213,13 @@ fun StickyComposer(
                 },
                 enabled = text.isNotBlank() || attachments.isNotEmpty(),
                 modifier = Modifier.padding(start = 8.dp),
-            ) { Text("Send") }
+            ) { Text(if (isIndonesian) "Kirim" else "Send") }
         }
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         ) {
             TextButton(onClick = onAttachFile) { Text("📎 File", maxLines = 1) }
-            TextButton(onClick = onAttachTicket) { Text("🎫 Ticket", maxLines = 1) }
+            TextButton(onClick = onAttachTicket) { Text(if (isIndonesian) "🎫 Tiket" else "🎫 Ticket", maxLines = 1) }
             // Smart Switch (v1.2 item 6): @-mention the agent with the
             // most remaining quota. The pick + its reason are shown as
             // a notice above the tabs by the ViewModel.
@@ -224,7 +236,7 @@ fun StickyComposer(
                     }
                 },
                 enabled = text.isNotBlank(),
-            ) { Text("+ Task", maxLines = 1) }
+            ) { Text(if (isIndonesian) "+ Tugas" else "+ Task", maxLines = 1) }
         }
     }
 }

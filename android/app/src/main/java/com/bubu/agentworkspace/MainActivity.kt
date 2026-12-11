@@ -109,6 +109,7 @@ import com.bubu.agentworkspace.ui.monitor.MonitorViewModel
 import com.bubu.agentworkspace.ui.office.OfficeScreen
 import com.bubu.agentworkspace.ui.office.OfficeViewModel
 import com.bubu.agentworkspace.ui.session.SessionScreen
+import com.bubu.agentworkspace.ui.settings.AppLanguage
 import com.bubu.agentworkspace.ui.settings.LanguageSettings
 import com.bubu.agentworkspace.ui.settings.NotebookScreen
 import com.bubu.agentworkspace.ui.settings.NotebookViewModel
@@ -204,7 +205,7 @@ class MainActivity : FragmentActivity() {
                 // Language (v1.2 Group C item 16): apply the stored
                 // preference on every start and whenever it changes.
                 val language by LanguageSettings.languageFlow(dataStore)
-                    .collectAsState(initial = LanguageSettings.SYSTEM)
+                    .collectAsState(initial = LanguageSettings.INDONESIAN)
                 LaunchedEffect(language) { LanguageSettings.apply(language) }
                 // v1.2.2: wallpaper samar di belakang SEMUA layar
                 // (App Lock + 5 tab), pilihan + opacity di Settings.
@@ -222,8 +223,13 @@ class MainActivity : FragmentActivity() {
     fun requestBiometricAuth(onResult: (Boolean) -> Unit) {
         biometricCallback = onResult
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Agent Workspace")
-            .setSubtitle("Use your fingerprint, face, or device PIN / pattern / password")
+            .setTitle(AppLanguage.t("Buka kunci Agent Workspace", "Unlock Agent Workspace"))
+            .setSubtitle(
+                AppLanguage.t(
+                    "Pakai sidik jari, wajah, atau PIN / pola / sandi perangkat",
+                    "Use your fingerprint, face, or device PIN / pattern / password",
+                ),
+            )
             .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
             .build()
         biometricPrompt.authenticate(info)
@@ -264,10 +270,9 @@ private fun AppLockGate(
     val lockState by appLock.state.collectAsState(initial = null)
     // v1.2.1: lock screens follow the ID/EN toggle; default Indonesian,
     // same default as AppNav below.
-    val language by remember(deps.dataStore) {
-        deps.dataStore.data.map { it[SettingsViewModel.KEY_LANGUAGE] ?: "id" }
-    }.collectAsState(initial = "id")
-    val isId = language == "id"
+    val language by LanguageSettings.languageFlow(deps.dataStore)
+        .collectAsState(initial = LanguageSettings.INDONESIAN)
+    val isId = LanguageSettings.isIndonesian(language)
     val biometricAvailable = remember { AppLockManager.isBiometricAvailable(context) }
     var sessionUnlocked by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(LockOverlay.None) }
@@ -305,7 +310,7 @@ private fun AppLockGate(
 
     Box(Modifier.fillMaxSize()) {
         when (gate) {
-            Gate.Loading -> Box(Modifier.fillMaxSize()) { Text("Loading…", Modifier.padding(24.dp)) }
+            Gate.Loading -> Box(Modifier.fillMaxSize()) { Text(if (isId) "Memuat…" else "Loading…", Modifier.padding(24.dp)) }
             Gate.Setup -> LockSetupScreen(
                 isIndonesian = isId,
                 biometricAvailable = biometricAvailable,
@@ -421,10 +426,9 @@ private fun AppNav(
     var showCreateChannel by remember { mutableStateOf(false) }
     var pendingAttachment by remember { mutableStateOf<ComposerAttachment?>(null) }
 
-    val language by remember(deps.dataStore) {
-        deps.dataStore.data.map { it[SettingsViewModel.KEY_LANGUAGE] ?: "id" }
-    }.collectAsState(initial = "id")
-    val isId = language == "id"
+    val language by LanguageSettings.languageFlow(deps.dataStore)
+        .collectAsState(initial = LanguageSettings.INDONESIAN)
+    val isId = LanguageSettings.isIndonesian(language)
 
     // Ensure seed data + Keystore adapters + Keep-Alive service sync on unlock
     LaunchedEffect(Unit) {
@@ -450,7 +454,7 @@ private fun AppNav(
             }
             val (name, size) = resolveFileInfo(context, uri)
             if (size != null && size > ComposerAttachment.MAX_FILE_BYTES) {
-                snackbarHostState.showSnackbar("File is larger than 20 MB.")
+                snackbarHostState.showSnackbar(AppLanguage.t("File lebih besar dari 20 MB.", "File is larger than 20 MB."))
             } else {
                 pendingAttachment = ComposerAttachment(
                     kind = AttachmentKind.FILE,
@@ -468,7 +472,10 @@ private fun AppNav(
             if (StoragePermissions.isPartialPhotoAccess(grants)) {
                 scope.launch {
                     snackbarHostState.showSnackbar(
-                        "Only selected photos are accessible — the file picker still lets you choose any single file.",
+                        AppLanguage.t(
+                            "Hanya foto terpilih yang bisa diakses — pemilih file tetap bisa memilih file apa pun.",
+                            "Only selected photos are accessible — the file picker still lets you choose any single file.",
+                        ),
                     )
                 }
             }
@@ -476,7 +483,10 @@ private fun AppNav(
         } else {
             scope.launch {
                 snackbarHostState.showSnackbar(
-                    "Storage permission denied — file attach needs it on Android 12 and below.",
+                    AppLanguage.t(
+                        "Izin penyimpanan ditolak — lampiran file membutuhkannya di Android 12 ke bawah.",
+                        "Storage permission denied — file attach needs it on Android 12 and below.",
+                    ),
                 )
             }
         }
@@ -521,6 +531,7 @@ private fun AppNav(
                 LaunchedEffect(Unit) { vm.setIdentity(SeedDataInitializer.OWNER_USER_ID, Role.ADMIN) }
                 OfficeScreen(
                     viewModel = vm,
+                    isIndonesian = isId,
                     onCreateChannel = { showCreateChannel = true },
                     onAttachFile = {
                         if (StoragePermissions.needsRuntimeRequestBeforePicker() &&
@@ -531,7 +542,7 @@ private fun AppNav(
                             pickFileLauncher.launch(arrayOf("*/*"))
                         }
                     },
-                    onAttachTicket = { scope.launch { snackbarHostState.showSnackbar("No tickets yet — create a task first.") } },
+                    onAttachTicket = { scope.launch { snackbarHostState.showSnackbar(AppLanguage.t("Belum ada tiket — buat tugas dulu.", "No tickets yet — create a task first.")) } },
                     onOpenAgentDetail = { navController.navigate("agent/$it") },
                     pendingAttachment = pendingAttachment,
                     onPendingAttachmentConsumed = { pendingAttachment = null },
@@ -540,11 +551,12 @@ private fun AppNav(
             composable("monitor") {
                 val vm: MonitorViewModel = hiltViewModel()
                 LaunchedEffect(Unit) { vm.load("all") }
-                MonitorScreen(viewModel = vm, roomId = "all")
+                MonitorScreen(viewModel = vm, roomId = "all", isIndonesian = isId)
             }
             composable("session") {
                 SessionTab(
                     deps = deps,
+                    isIndonesian = isId,
                     onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                     lockState = lockState,
                     biometricAvailable = biometricAvailable,
@@ -563,19 +575,29 @@ private fun AppNav(
             composable("settings/notebook") {
                 val vm: NotebookViewModel = hiltViewModel()
                 LaunchedEffect(Unit) { vm.load() }
-                NotebookScreen(viewModel = vm)
+                NotebookScreen(viewModel = vm, isIndonesian = isId)
             }
             composable("settings/skills") {
                 val vm: SkillsViewModel = hiltViewModel()
                 LaunchedEffect(Unit) { vm.load("owner") }
-                SkillsScreen(viewModel = vm)
+                SkillsScreen(viewModel = vm, isIndonesian = isId)
             }
             composable("agent/{agentId}") { backStackEntry ->
                 val agentId = backStackEntry.arguments?.getString("agentId") ?: ""
                 AgentDetailTab(
                     agentId = agentId,
                     deps = deps,
-                    onTokenUnavailable = { scope.launch { snackbarHostState.showSnackbar("Agent tokens require active Remote server") } },
+                    isIndonesian = isId,
+                    onTokenUnavailable = {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                AppLanguage.t(
+                                    "Token agen butuh server Remote yang aktif",
+                                    "Agent tokens require active Remote server",
+                                ),
+                            )
+                        }
+                    },
                 )
             }
         }
@@ -583,6 +605,7 @@ private fun AppNav(
 
     if (showCreateChannel) {
         CreateChannelDialog(
+            isIndonesian = isId,
             onDismiss = { showCreateChannel = false },
             onCreate = { name ->
                 scope.launch {
@@ -624,6 +647,7 @@ private fun resolveFileInfo(context: Context, uri: Uri): Pair<String?, Long?> {
 @Composable
 private fun SessionTab(
     deps: MainDeps,
+    isIndonesian: Boolean,
     onShowSnackbar: (String) -> Unit,
     lockState: AppLockState?,
     biometricAvailable: Boolean,
@@ -638,6 +662,7 @@ private fun SessionTab(
     val scope = rememberCoroutineScope()
 
     SessionScreen(
+        isIndonesian = isIndonesian,
         agents = agents.map { entity ->
             entity.toDomainAgent(
                 keepAliveEnabled = settingsMap[entity.id]?.keepAliveEnabled == true,
@@ -665,12 +690,12 @@ private fun SessionTab(
                 deps.apiKeyStore.deleteApiKey(agentId)
                 deps.agentDao.updateStatus(agentId, AgentStatus.OFFLINE.name)
                 deps.auditLogger.log("agent.logout", "owner", agentId, "agent", "Sesi & API key $name dihapus dari Keystore")
-                onShowSnackbar("Sesi $name di-logout")
+                onShowSnackbar(AppLanguage.t("Sesi $name di-logout", "Session for $name logged out"))
             }
         },
         lockEnabled = lockState?.enabled == true,
         lockMethodLabel = when (lockState?.method) {
-            LockMethod.BIOMETRIC -> "Fingerprint / face"
+            LockMethod.BIOMETRIC -> "Fingerprint / face" // kanonis; tampilan dilokalkan di SessionScreen
             LockMethod.PIN -> "PIN"
             null -> null
         },
@@ -688,6 +713,7 @@ private fun SessionTab(
 private fun AgentDetailTab(
     agentId: String,
     deps: MainDeps,
+    isIndonesian: Boolean,
     onTokenUnavailable: () -> Unit,
 ) {
     val vm: AgentDetailViewModel = hiltViewModel()
@@ -725,7 +751,7 @@ private fun AgentDetailTab(
     LaunchedEffect(agentId, reloadTick) {
         val entity = deps.agentDao.byId(agentId)
         if (entity == null) {
-            vm.loadError("Agent not found")
+            vm.loadError(AppLanguage.t("Agen tidak ditemukan", "Agent not found"))
         } else {
             val agent = entity.toDomainAgent(hasKey = deps.apiKeyStore.hasApiKey(agentId))
             val tickets = deps.ticketDao.forAssignee(agentId)
@@ -780,6 +806,7 @@ private fun AgentDetailTab(
     }
     AgentDetailScreen(
         viewModel = vm,
+        isIndonesian = isIndonesian,
         isRemoteMode = workspaceMode == "REMOTE",
         onIssueToken = { onTokenUnavailable() },
         onRevokeToken = { onTokenUnavailable() },
@@ -842,19 +869,20 @@ private fun com.bubu.agentworkspace.data.local.entity.AgentEntity.toDomainAgent(
 )
 
 @Composable
-private fun CreateChannelDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+private fun CreateChannelDialog(isIndonesian: Boolean, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Channel") },
+        title = { Text(if (isIndonesian) "Channel Baru" else "New Channel") },
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = com.bubu.agentworkspace.ui.wallpaper.LocalDialogAlpha.current),
         text = {
             Column {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Channel name") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (isIndonesian) "Nama channel" else "Channel name") })
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (name.isNotBlank()) onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text("Create") }
+            TextButton(onClick = { if (name.isNotBlank()) onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text(if (isIndonesian) "Buat" else "Create") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (isIndonesian) "Batal" else "Cancel") } },
     )
 }

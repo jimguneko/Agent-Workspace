@@ -49,6 +49,7 @@ import com.bubu.agentworkspace.R
 import com.bubu.agentworkspace.ui.wallpaper.WallpaperOption
 import com.bubu.agentworkspace.ui.wallpaper.Wallpapers
 import com.bubu.agentworkspace.ui.wallpaper.rememberWallpaperBitmap
+import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
 import java.text.DateFormat
 import java.util.Date
 
@@ -78,7 +79,7 @@ fun SettingsScreen(
     val state by viewModel.state.collectAsState()
 
     // "system" follows the phone locale (Indonesian on Jimmy's phone).
-    val isId = state.language != "en"
+    val isId = LanguageSettings.isIndonesian(state.language)
     var mode by remember(prefs.workspaceMode) { mutableStateOf(prefs.workspaceMode) }
     var serverUrl by remember(prefs.remoteServerUrl) { mutableStateOf(prefs.remoteServerUrl) }
     var roomId by remember(prefs.remoteRoomId) { mutableStateOf(prefs.remoteRoomId) }
@@ -96,7 +97,7 @@ fun SettingsScreen(
 
     Box(modifier, contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(16.dp),
+        modifier = Modifier.widthIn(max = 1024.dp).fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -116,7 +117,7 @@ fun SettingsScreen(
 
         // 1. Language (System / ID / EN)
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
                     LanguageOption("system", stringResource(R.string.settings_language_system), state.language) { viewModel.setLanguage(it) }
@@ -134,7 +135,7 @@ fun SettingsScreen(
         // slider opacity. Grid adaptif: jumlah kolom mengikuti lebar
         // layar (HP kecil 3 kolom, tablet lebih banyak).
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (isId) "Wallpaper Latar" else "Background Wallpaper",
@@ -197,7 +198,7 @@ fun SettingsScreen(
 
         // 2. Solo / Remote Mode (Tailscale + Room ID + 4-digit PIN)
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (isId) "Mode Workspace (Solo / Remote)" else "Workspace Mode",
@@ -237,8 +238,12 @@ fun SettingsScreen(
                             onValueChange = { if (it.length <= 4) roomPin = it },
                             label = {
                                 Text(
-                                    if (viewModel.hasRemotePin()) "4-Digit Room PIN (tersimpan di Keystore)"
-                                    else "4-Digit Room PIN",
+                                    when {
+                                        viewModel.hasRemotePin() && isId -> "PIN Room 4 Digit (tersimpan di Keystore)"
+                                        viewModel.hasRemotePin() -> "4-Digit Room PIN (saved in Keystore)"
+                                        isId -> "PIN Room 4 Digit"
+                                        else -> "4-Digit Room PIN"
+                                    },
                                 )
                             },
                             visualTransformation = PasswordVisualTransformation(),
@@ -278,7 +283,7 @@ fun SettingsScreen(
 
         // 2b. Notebook (v1.2) — AI-append default + open the Notebook screen
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(stringResource(R.string.settings_notebook), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.settings_notebook_blurb), style = MaterialTheme.typography.bodySmall)
@@ -295,7 +300,7 @@ fun SettingsScreen(
 
         if (onOpenSkills != null) {
             item {
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(stringResource(R.string.settings_skills), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.settings_skills_blurb), style = MaterialTheme.typography.bodySmall)
@@ -309,7 +314,7 @@ fun SettingsScreen(
 
         if (onOpenNetwork != null) {
             item {
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(stringResource(R.string.settings_network), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.settings_network_blurb), style = MaterialTheme.typography.bodySmall)
@@ -323,7 +328,7 @@ fun SettingsScreen(
 
         // 3. Proxy, VPN & IP Check
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         if (isId) "Jaringan, Proxy & Cek VPN/IP" else "Network, Proxy & VPN/IP Check",
@@ -346,20 +351,20 @@ fun SettingsScreen(
 
         // 4. Morning Briefing Schedule (WIB)
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Morning Briefing (WIB)", style = MaterialTheme.typography.titleMedium)
+                        Text(if (isId) "Briefing Pagi (WIB)" else "Morning Briefing (WIB)", style = MaterialTheme.typography.titleMedium)
                         Switch(checked = briefingEnabled, onCheckedChange = { briefingEnabled = it })
                     }
                     OutlinedTextField(
                         value = briefingTime,
                         onValueChange = { briefingTime = it },
-                        label = { Text("Jam Briefing (HH:mm WIB)") },
+                        label = { Text(if (isId) "Jam Briefing (HH:mm WIB)" else "Briefing time (HH:mm WIB)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -383,7 +388,7 @@ fun SettingsScreen(
 
         // 4b. Per-room briefing times (v1.2)
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(stringResource(R.string.settings_briefing), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.settings_briefing_blurb), style = MaterialTheme.typography.bodySmall)
@@ -394,12 +399,12 @@ fun SettingsScreen(
             }
         }
         items(state.briefingRows, key = { it.roomId }) { row ->
-            BriefingRowCard(row, onSave = { enabled, time -> viewModel.setBriefing(row.roomId, enabled, time) })
+            BriefingRowCard(row, isId = isId, onSave = { enabled, time -> viewModel.setBriefing(row.roomId, enabled, time) })
         }
 
         // 5. Seed / Reset Workspace Data
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (isId) "Data Contoh Workspace" else "Sample Workspace Data",
@@ -431,7 +436,7 @@ fun SettingsScreen(
             )
         }
         items(auditLogs, key = { it.id }) { log ->
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(10.dp)) {
                     Text(
                         "${log.action} • ${log.actorId} • ${DateFormat.getTimeInstance().format(Date(log.createdAtMillis))}",
@@ -444,7 +449,7 @@ fun SettingsScreen(
 
         // 7. App Lock shortcut (v1.2) — the toggle itself lives on Session
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(stringResource(R.string.settings_app_lock), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.settings_app_lock_blurb), style = MaterialTheme.typography.bodySmall)
@@ -457,7 +462,7 @@ fun SettingsScreen(
 
         // 8. About (v1.2)
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.settings_about_version), style = MaterialTheme.typography.bodyMedium)
@@ -548,10 +553,10 @@ private fun WallpaperCell(
 }
 
 @Composable
-private fun BriefingRowCard(row: BriefingRow, onSave: (Boolean, String) -> Unit) {
+private fun BriefingRowCard(row: BriefingRow, isId: Boolean, onSave: (Boolean, String) -> Unit) {
     var enabled by remember(row.roomId, row.enabled) { mutableStateOf(row.enabled) }
     var time by remember(row.roomId, row.timeWib) { mutableStateOf(row.timeWib) }
-    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp), colors = translucentCardColors()) {
         Column(Modifier.padding(12.dp)) {
             Text(row.roomName, style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -562,11 +567,11 @@ private fun BriefingRowCard(row: BriefingRow, onSave: (Boolean, String) -> Unit)
                 OutlinedTextField(
                     value = time,
                     onValueChange = { time = it },
-                    label = { Text("Time (HH:mm WIB)") },
+                    label = { Text(if (isId) "Jam (HH:mm WIB)" else "Time (HH:mm WIB)") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                Button(onClick = { onSave(enabled, time) }, modifier = Modifier.padding(start = 8.dp)) { Text("Save") }
+                Button(onClick = { onSave(enabled, time) }, modifier = Modifier.padding(start = 8.dp)) { Text(if (isId) "Simpan" else "Save") }
             }
         }
     }

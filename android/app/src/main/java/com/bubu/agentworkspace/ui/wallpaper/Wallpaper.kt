@@ -6,13 +6,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CardColors
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -107,6 +112,26 @@ object WallpaperSettings {
     }
 }
 
+
+/**
+ * Kartu sedikit tembus pandang (v1.2.3 poin 1): saat wallpaper
+ * aktif, surface kartu alpha 0.92 supaya wallpaper terasa di
+ * seluruh layar, bukan hanya di pinggir. Wallpaper sendiri
+ * sangat samar (tengah terang) dan opacity latar maks 80%,
+ * jadi kontras teks di atas kartu 0.92 tetap tinggi. Dialog
+ * lebih opak (0.96) karena berisi form. Tanpa wallpaper,
+ * kartu kembali opak penuh (alpha 1).
+ */
+val LocalCardAlpha = compositionLocalOf { 1f }
+val LocalDialogAlpha = compositionLocalOf { 1f }
+
+@Composable
+fun translucentCardColors(
+    base: Color = MaterialTheme.colorScheme.surfaceVariant,
+): CardColors = CardDefaults.cardColors(
+    containerColor = base.copy(alpha = LocalCardAlpha.current),
+)
+
 /**
  * Decode aset JPG dengan sampling supaya tidak OOM: hasil decode
  * lebarnya kira-kira <= [maxWidthPx]. Dipakai untuk latar
@@ -141,8 +166,9 @@ fun rememberWallpaperBitmap(assetPath: String, maxWidthPx: Int): ImageBitmap? {
  * Latar seluruh aplikasi: warna surface tema di dasar, wallpaper
  * samar di atasnya dengan opacity pilihan Master, lalu konten
  * aplikasi. Konten di atasnya (Scaffold, Surface overlay) harus
- * transparan supaya wallpaper terlihat; kartu tetap opak demi
- * keterbacaan teks/tombol.
+ * transparan supaya wallpaper terlihat; kartu sedikit tembus
+ * (LocalCardAlpha) supaya wallpaper terasa di seluruh layar
+ * tanpa mengorbankan keterbacaan.
  */
 @Composable
 fun WallpaperBackground(
@@ -172,6 +198,12 @@ fun WallpaperBackground(
                 )
             }
         }
-        content()
+        val wallpaperActive = option != null && opacity > 0f
+        CompositionLocalProvider(
+            LocalCardAlpha provides if (wallpaperActive) 0.92f else 1f,
+            LocalDialogAlpha provides if (wallpaperActive) 0.96f else 1f,
+        ) {
+            content()
+        }
     }
 }
