@@ -64,6 +64,7 @@ import com.bubu.agentworkspace.data.local.dao.AgentDao
 import com.bubu.agentworkspace.data.local.dao.RoomDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.data.local.entity.RoomEntity
+import com.bubu.agentworkspace.di.AdapterRegistry
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.AgentDetail
 import com.bubu.agentworkspace.domain.model.AgentStatus
@@ -71,9 +72,11 @@ import com.bubu.agentworkspace.domain.model.AgentUsageSummary
 import com.bubu.agentworkspace.domain.model.AttachmentKind
 import com.bubu.agentworkspace.domain.model.ComposerAttachment
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.domain.model.Role
 import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.usecase.KeepAliveUseCase
 import com.bubu.agentworkspace.domain.usecase.MonitorUseCase
+import com.bubu.agentworkspace.security.ApiKeyStore
 import com.bubu.agentworkspace.security.AppLockManager
 import com.bubu.agentworkspace.security.AppLockState
 import com.bubu.agentworkspace.security.LockMethod
@@ -121,6 +124,8 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var ticketDao: TicketDao
     @Inject lateinit var keepAliveUseCase: KeepAliveUseCase
     @Inject lateinit var monitorUseCase: MonitorUseCase
+    @Inject lateinit var adapterRegistry: AdapterRegistry
+    @Inject lateinit var apiKeyStore: ApiKeyStore
     @Inject lateinit var dataStore: DataStore<Preferences>
 
     private lateinit var appLock: AppLockManager
@@ -442,6 +447,10 @@ private fun AppNav(
             }
             composable("office") {
                 val vm: OfficeViewModel = hiltViewModel()
+                // Solo owner is admin (audit v1.1 fix #2): without this
+                // the + Channel button stays hidden (role defaults to
+                // MEMBER) and Office is unusable on a fresh install.
+                LaunchedEffect(Unit) { vm.setIdentity("owner", Role.ADMIN) }
                 OfficeScreen(
                     viewModel = vm,
                     members = emptyList(), // Room members have no Solo DAO yet; unresolved mentions stay plain text.
@@ -475,6 +484,9 @@ private fun AppNav(
                 SessionTab(
                     agentDao = agentDao,
                     keepAliveUseCase = keepAliveUseCase,
+                    adapterRegistry = adapterRegistry,
+                    apiKeyStore = apiKeyStore,
+                    onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                     lockState = lockState,
                     biometricAvailable = biometricAvailable,
                     onLockOverlayChange = onLockOverlayChange,
@@ -527,6 +539,9 @@ private fun resolveFileInfo(context: Context, uri: Uri): Pair<String?, Long?> {
 private fun SessionTab(
     agentDao: AgentDao,
     keepAliveUseCase: KeepAliveUseCase,
+    adapterRegistry: AdapterRegistry,
+    apiKeyStore: ApiKeyStore,
+    onShowSnackbar: (String) -> Unit,
     lockState: AppLockState?,
     biometricAvailable: Boolean,
     onLockOverlayChange: (LockOverlay) -> Unit,
@@ -545,7 +560,15 @@ private fun SessionTab(
         onPerAgentChange = { agentId, enabled, minutes ->
             scope.launch { keepAliveUseCase.setPerAgent(agentId, enabled, minutes) }
         },
-        onLogout = { /* Session logout (clear adapter + Keystore entry) is wired by the caller in the full app; the Session screen documents this. */ },
+        // Logout session (audit v1.1 fix #1): drop the live adapter and
+        // delete the stored API key. The agent row itself stays.
+        onLogout = { agentId ->
+            scope.launch {
+                adapterRegistry.unregister(agentId)
+                apiKeyStore.deleteApiKey(agentId)
+                onShowSnackbar("Session logged out")
+            }
+        },
         lockEnabled = lockState?.enabled == true,
         lockMethodLabel = when (lockState?.method) {
             LockMethod.BIOMETRIC -> "Fingerprint / face"
