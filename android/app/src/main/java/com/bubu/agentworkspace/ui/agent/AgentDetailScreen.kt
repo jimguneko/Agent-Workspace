@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.TicketState
+import com.bubu.agentworkspace.ui.common.AvatarImage
 
 /**
  * Agent Detail & Performance Recap (docs/04 §5): online status, assigned
@@ -52,6 +53,9 @@ fun AgentDetailScreen(
     onToggleSelfApprove: ((Boolean) -> Unit)? = null,
     /** v1.2 item 9: role prompt editor. Null = hidden. */
     onSaveRolePrompt: ((String) -> Unit)? = null,
+    /** v1.2 item 17: custom avatar. Null = hidden. */
+    onPickAvatar: (() -> Unit)? = null,
+    onRemoveAvatar: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
@@ -71,7 +75,13 @@ fun AgentDetailScreen(
                 val detail = s.detail
                 val agent = detail.agent
                 Row {
-                    Text(agent.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    AvatarImage(
+                        avatarUri = agent.avatarUri,
+                        name = agent.name,
+                        provider = agent.provider,
+                        size = 56.dp,
+                    )
+                    Text(agent.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 12.dp))
                     // Working badge (Musenatix doc) + online dot — pulsing while an adapter call is in flight.
                     val statusLabel = when {
                         isWorking -> "● Working"
@@ -90,6 +100,17 @@ fun AgentDetailScreen(
                     if (detail.isOnline) "Online" else "Offline / last seen ${agent.lastSeenAtMillis ?: "unknown"}",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (onPickAvatar != null) {
+                    Row(modifier = Modifier.padding(top = 8.dp)) {
+                        OutlinedButton(onClick = onPickAvatar) { Text("Change avatar") }
+                        if (agent.avatarUri != null && onRemoveAvatar != null) {
+                            OutlinedButton(
+                                onClick = onRemoveAvatar,
+                                modifier = Modifier.padding(start = 8.dp),
+                            ) { Text("Remove avatar") }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {

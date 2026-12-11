@@ -636,3 +636,31 @@ above; do not overwrite them.
 ## Group D — Push + Actions (per item)
 
 - Push 1 (item 9): commit PENDING, run PENDING.
+
+## Group E — Push + Actions (item 17)
+
+- Push 2 (item 17): commit PENDING, run PENDING.
+
+## Item 17 — Custom Avatars per Slot — Done
+
+- Restored `ui/common/AvatarImage.kt` (Group C stash): shows the
+  agent's avatar file (`files/avatars/<agent_id>.jpg`) when
+  `avatarUri` points at a readable image; otherwise provider-
+  coloured initials fallback. No network fetch, ever.
+- Dashboard agent cards (`ui/dashboard/DashboardScreen.kt`,
+  `AgentCard`) now render `AvatarImage` instead of the plain
+  initials `Text`. The unused `layout.size` import was removed.
+- Agent Detail (`ui/agent/AgentDetailScreen.kt`): avatar shown
+  next to the name (56.dp) + "Change avatar" / "Remove avatar"
+  buttons (new optional `onPickAvatar` / `onRemoveAvatar`
+  callbacks). Wired in `MainActivity.kt` `AgentDetailTab` with
+  an `ActivityResultContracts.GetContent("image/*")` launcher:
+  the picked image is copied to the app-private
+  `files/avatars/<agentId>.jpg` and the path saved via
+  `AgentDao.updateAvatarUri` (column exists since Room v6);
+  removal deletes the file and clears the column. Both audited
+  (`avatar.changed` / `avatar.removed`).
+- Note: picked images are stored as-is (no downscale yet); a
+  very large photo is decoded at full size by `AvatarImage`.
+  Downscaling is a follow-up if it ever stutters on low-end
+  phones.

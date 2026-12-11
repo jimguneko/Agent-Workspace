@@ -654,6 +654,29 @@ private fun AgentDetailTab(
 ) {
     val vm: AgentDetailViewModel = hiltViewModel()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    // Custom avatar picker (v1.2 item 17): image → app-private
+    // files/avatars/<agentId>.jpg, path stored in agents.avatarUri.
+    val pickAvatarLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = runCatching {
+                val dir = java.io.File(context.filesDir, "avatars").apply { mkdirs() }
+                val file = java.io.File(dir, "$agentId.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("Could not open image")
+                file.absolutePath
+            }.getOrNull()
+            if (saved != null) {
+                deps.agentDao.updateAvatarUri(agentId, saved)
+                deps.auditLogger.log("avatar.changed", "owner", agentId, "agent", "")
+                reloadTick++
+            }
+        }
+    }
     var reloadTick by remember { mutableStateOf(0) }
     val workingIds by deps.workingTracker.working.collectAsState()
     val waitingIds by deps.workingTracker.waiting.collectAsState()
@@ -737,6 +760,16 @@ private fun AgentDetailTab(
             scope.launch {
                 deps.agentDao.updateRolePrompt(agentId, text)
                 deps.auditLogger.log("role_prompt.changed", "owner", agentId, "agent", "")
+                reloadTick++
+            }
+        },
+        // Custom avatar (v1.2 item 17): pick from storage, remove restores initials.
+        onPickAvatar = { pickAvatarLauncher.launch("image/*") },
+        onRemoveAvatar = {
+            scope.launch {
+                runCatching { java.io.File(context.filesDir, "avatars/$agentId.jpg").delete() }
+                deps.agentDao.updateAvatarUri(agentId, null)
+                deps.auditLogger.log("avatar.removed", "owner", agentId, "agent", "")
                 reloadTick++
             }
         },

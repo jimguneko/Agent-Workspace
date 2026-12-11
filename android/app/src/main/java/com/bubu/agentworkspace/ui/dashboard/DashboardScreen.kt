@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,6 +47,7 @@ import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.Provider
 import com.bubu.agentworkspace.ui.broadcast.BroadcastDeliveryReportDialog
 import com.bubu.agentworkspace.ui.broadcast.BroadcastDialog
+import com.bubu.agentworkspace.ui.common.AvatarImage
 import com.bubu.agentworkspace.ui.monitor.quotaResetCountdown
 import kotlinx.coroutines.delay
 
@@ -277,10 +277,11 @@ private fun AgentCard(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    agent.name.take(1).uppercase(),
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.size(36.dp),
+                AvatarImage(
+                    avatarUri = agent.avatarUri,
+                    name = agent.name,
+                    provider = agent.provider,
+                    size = 36.dp,
                 )
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
