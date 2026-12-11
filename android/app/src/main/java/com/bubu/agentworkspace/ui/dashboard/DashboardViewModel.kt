@@ -2,19 +2,25 @@ package com.bubu.agentworkspace.ui.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.bubu.agentworkspace.ai.adapter.OpenAiAdapter
-import com.bubu.agentworkspace.ai.adapter.UsageRecorder
+import com.bubu.agentworkspace.ai.adapter.AdapterFactory
+import com.bubu.agentworkspace.data.local.SeedDataInitializer
 import com.bubu.agentworkspace.data.local.dao.AgentDao
+import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.data.local.entity.AgentEntity
+import com.bubu.agentworkspace.data.local.entity.AuditLogEntity
 import com.bubu.agentworkspace.di.AdapterRegistry
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.AgentStatus
+import com.bubu.agentworkspace.domain.model.BroadcastDeliveryReport
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.domain.model.Role
+import com.bubu.agentworkspace.domain.usecase.BroadcastUseCase
 import com.bubu.agentworkspace.domain.usecase.SmartSwitchUseCase
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
 import com.bubu.agentworkspace.security.ApiKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,26 +29,29 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 /** Agent Management Dashboard (spec §4A). Max 10 agent slots in MVP. */
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val agentDao: AgentDao,
     private val ticketDao: TicketDao,
+    private val auditLogDao: AuditLogDao,
     private val apiKeyStore: ApiKeyStore,
     private val adapterRegistry: AdapterRegistry,
     private val usageRecorder: UsageRecorder,
     workingTracker: WorkingTracker,
+    private val adapterFactory: AdapterFactory,
+    private val broadcastUseCase: BroadcastUseCase,
+    private val seedDataInitializer: SeedDataInitializer,
 ) : ViewModel() {
 
     companion object {
         const val MAX_AGENTS = 10
     }
 
-    /** Agents from Room, mapped to the domain model. */
+    /** Agents from Room, mapped to the domain model (with live Keystore key presence). */
     val agents: StateFlow<List<Agent>> = agentDao.allAgents()
-        .map { entities -> entities.map { it.toDomainAgent() } }
+        .map { entities -> entities.map { it.toDomainAgent(apiKeyStore.hasApiKey(it.id)) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Agent ids currently inside an adapter call (v1.2 item 8: Working badge). */
@@ -86,14 +95,21 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    private val _broadcastReport = MutableStateFlow<BroadcastDeliveryReport?>(null)
+    val broadcastReport: StateFlow<BroadcastDeliveryReport?> = _broadcastReport.asStateFlow()
+
     init {
-        refresh()
-        restoreAdapters()
+        viewModelScope.launch {
+            seedDataInitializer.ensureSeededOnce()
+            adapterFactory.restoreAll()
+            _pendingCount.value = ticketDao.pendingCount()
+        }
     }
 
-    /** Global refresh: re-read pending tasks (agents are a live Flow already). */
+    /** Global refresh: re-read pending tasks and re-sync adapters. */
     fun refresh() {
         viewModelScope.launch {
+            adapterFactory.restoreAll()
             _pendingCount.value = ticketDao.pendingCount()
             _message.value = "Refreshed"
         }
@@ -103,15 +119,25 @@ class DashboardViewModel @Inject constructor(
         _message.value = null
     }
 
-    /**
-     * Register a new AI agent (provider dropdown in the UI).
-     *
-     * API keys are NOT stored in Room — they go to the Keystore and the
-     * adapter is built + registered here. Only OpenAI has a working adapter
-     * (audit v1.1 fix #1); other providers are added without an adapter and
-     * the message says so plainly instead of failing silently.
-     */
-    fun addAgent(name: String, emailOrId: String, provider: Provider, apiKey: String = "") {
+    fun clearBroadcastReport() {
+        _broadcastReport.value = null
+    }
+
+    fun defaultModelFor(provider: Provider): String = adapterFactory.defaultModelFor(provider)
+
+    /** Register a new AI agent across any of the 5 providers. */
+    fun addAgent(
+        name: String,
+        emailOrId: String,
+        provider: Provider,
+        apiKey: String = "",
+        rolePrompt: String = "",
+        modelName: String = "",
+        proxyUrl: String = "",
+        webhookUrl: String = "",
+        isModerator: Boolean = false,
+        canSelfApprove: Boolean = false,
+    ) {
         val trimmedName = name.trim()
         val trimmedId = emailOrId.trim()
         if (trimmedName.isEmpty() || trimmedId.isEmpty()) {
@@ -120,32 +146,126 @@ class DashboardViewModel @Inject constructor(
         }
         viewModelScope.launch {
             if (agentDao.allAgentsOnce().size >= MAX_AGENTS) {
-                _message.value = "Agent limit reached ($MAX_AGENTS/$MAX_AGENTS)"
+                _message.value = "Agent limit reached ($MAX_AGENTS/$MAX_AGENTS) — edit atau hapus agen yang ada"
                 return@launch
             }
             val agentId = UUID.randomUUID().toString()
-            agentDao.insert(
-                AgentEntity(
-                    id = agentId,
-                    name = trimmedName,
-                    emailOrId = trimmedId,
-                    provider = provider.name,
-                    status = AgentStatus.OFFLINE.name,
-                ),
+            val cleanKey = apiKey.trim()
+            val hasValidKey = cleanKey.isNotEmpty() && apiKeyStore.saveApiKey(agentId, cleanKey)
+            val entity = AgentEntity(
+                id = agentId,
+                name = trimmedName,
+                emailOrId = trimmedId,
+                provider = provider.name,
+                status = if (hasValidKey) AgentStatus.IDLE.name else AgentStatus.OFFLINE.name,
+                lastSeenAtMillis = if (hasValidKey) System.currentTimeMillis() else null,
+                canSelfApprove = canSelfApprove,
+                webhookUrl = webhookUrl.trim().ifEmpty { null },
+                rolePrompt = rolePrompt.trim(),
+                modelName = modelName.trim(),
+                proxyUrl = proxyUrl.trim().ifEmpty { null },
+                isModerator = isModerator,
             )
-            _message.value = when {
-                provider == Provider.OPENAI && apiKey.isBlank() ->
-                    "Agent $trimmedName added — API key belum diisi, adapter belum aktif"
-                provider == Provider.OPENAI -> {
-                    if (apiKeyStore.saveApiKey(agentId, apiKey)) {
-                        adapterRegistry.register(OpenAiAdapter(agentId, apiKey, usageRecorder))
-                        "Agent $trimmedName added (OpenAI adapter ready)"
-                    } else {
-                        "Agent $trimmedName added — API key gagal disimpan, adapter belum aktif"
-                    }
-                }
-                else -> "Agent $trimmedName added — adapter $provider belum tersedia"
+            agentDao.insert(entity)
+            if (hasValidKey) {
+                adapterFactory.registerForEntity(entity, cleanKey)
             }
+            recordAudit(agentId, trimmedName, "agent.added", "Agen $trimmedName ($provider) ditambahkan${if (hasValidKey) " + API key aktif" else ""}")
+            _message.value = when {
+                cleanKey.isEmpty() -> "Agen $trimmedName ditambahkan (API key belum diisi — isi lewat tombol Edit)"
+                hasValidKey -> "Agen $trimmedName siap digunakan ($provider adapter aktif)"
+                else -> "Agen $trimmedName ditambahkan, tetapi API key gagal disimpan ke Keystore"
+            }
+        }
+    }
+
+    /** Update an existing agent's config and optionally set/replace its Keystore API key. */
+    fun updateAgent(
+        existingId: String,
+        name: String,
+        emailOrId: String,
+        provider: Provider,
+        newApiKey: String,
+        rolePrompt: String,
+        modelName: String,
+        proxyUrl: String,
+        webhookUrl: String,
+        isModerator: Boolean,
+        canSelfApprove: Boolean,
+    ) {
+        val trimmedName = name.trim()
+        val trimmedId = emailOrId.trim()
+        if (trimmedName.isEmpty() || trimmedId.isEmpty()) {
+            _message.value = "Name and email / ID are required"
+            return
+        }
+        viewModelScope.launch {
+            val old = agentDao.byId(existingId) ?: return@launch
+            val cleanNewKey = newApiKey.trim()
+            if (cleanNewKey.isNotEmpty()) {
+                apiKeyStore.saveApiKey(existingId, cleanNewKey)
+            }
+            val effectiveKey = apiKeyStore.loadApiKey(existingId)
+            val updated = old.copy(
+                name = trimmedName,
+                emailOrId = trimmedId,
+                provider = provider.name,
+                status = if (effectiveKey != null) AgentStatus.IDLE.name else AgentStatus.OFFLINE.name,
+                lastSeenAtMillis = if (effectiveKey != null) System.currentTimeMillis() else old.lastSeenAtMillis,
+                rolePrompt = rolePrompt.trim(),
+                modelName = modelName.trim(),
+                proxyUrl = proxyUrl.trim().ifEmpty { null },
+                webhookUrl = webhookUrl.trim().ifEmpty { null },
+                isModerator = isModerator,
+                canSelfApprove = canSelfApprove,
+            )
+            agentDao.insert(updated)
+            if (effectiveKey != null) {
+                adapterFactory.registerForEntity(updated, effectiveKey)
+            } else {
+                adapterRegistry.unregister(existingId)
+            }
+            recordAudit(existingId, trimmedName, "agent.updated", "Konfigurasi agen $trimmedName ($provider) diperbarui")
+            _message.value = if (effectiveKey != null) {
+                "Agen $trimmedName diperbarui ($provider adapter aktif)"
+            } else {
+                "Agen $trimmedName diperbarui (API key belum diisi)"
+            }
+        }
+    }
+
+    /** Lightweight API key + network liveness check without consuming chat tokens. */
+    fun pingAgent(agent: Agent) {
+        viewModelScope.launch {
+            val adapter = adapterFactory.ensureAdapter(agent.id)
+            if (adapter == null) {
+                _message.value = "${agent.name}: belum ada API key — tap Edit untuk mengisi"
+                return@launch
+            }
+            _message.value = "Mengecek koneksi ${agent.name} (${agent.provider})…"
+            val ok = adapter.ping()
+            val now = System.currentTimeMillis()
+            if (ok) {
+                agentDao.updateLastSeen(agent.id, now)
+                agentDao.updateStatus(agent.id, AgentStatus.IDLE.name)
+                recordAudit(agent.id, agent.name, "agent.ping_ok", "Ping koneksi ${agent.name} sukses")
+                _message.value = "✅ ${agent.name} (${agent.provider}) online & API key valid"
+            } else {
+                agentDao.updateStatus(agent.id, AgentStatus.ERROR.name)
+                recordAudit(agent.id, agent.name, "agent.ping_failed", "Ping koneksi ${agent.name} gagal")
+                _message.value = "❌ ${agent.name}: koneksi gagal atau API key ditolak"
+            }
+        }
+    }
+
+    /** Logout session: clear in-memory adapter + delete Keystore API key, keep agent row. */
+    fun logoutAgent(agent: Agent) {
+        viewModelScope.launch {
+            adapterRegistry.unregister(agent.id)
+            apiKeyStore.deleteApiKey(agent.id)
+            agentDao.updateStatus(agent.id, AgentStatus.OFFLINE.name)
+            recordAudit(agent.id, agent.name, "agent.logout", "Sesi & API key ${agent.name} dihapus dari Keystore")
+            _message.value = "Sesi ${agent.name} di-logout (API key dihapus dari Keystore)"
         }
     }
 
@@ -155,29 +275,45 @@ class DashboardViewModel @Inject constructor(
             adapterRegistry.unregister(agent.id)
             apiKeyStore.deleteApiKey(agent.id)
             agentDao.byId(agent.id)?.let { agentDao.delete(it) }
+            recordAudit(agent.id, agent.name, "agent.deleted", "Agen ${agent.name} dihapus")
             _message.value = "Agent ${agent.name} deleted"
         }
     }
 
-    /**
-     * Cold start: rebuild OpenAI adapters for agents whose API key is still
-     * in the Keystore. The registry is in-memory only, so without this the
-     * adapters would vanish on every app restart.
-     */
-    private fun restoreAdapters() {
+    fun sendBroadcast(body: String, recipientIds: List<String>) {
         viewModelScope.launch {
-            agentDao.allAgentsOnce()
-                .filter {
-                    runCatching { Provider.valueOf(it.provider) }.getOrDefault(Provider.CUSTOM) == Provider.OPENAI
-                }
-                .forEach { entity ->
-                    val key = apiKeyStore.loadApiKey(entity.id) ?: return@forEach
-                    adapterRegistry.register(OpenAiAdapter(entity.id, key, usageRecorder))
-                }
+            try {
+                _message.value = "Mengirim broadcast ke ${recipientIds.size} agen…"
+                val report = broadcastUseCase(
+                    roomId = SeedDataInitializer.ROOM_GENERAL_ID,
+                    senderId = SeedDataInitializer.OWNER_USER_ID,
+                    senderRole = Role.ADMIN,
+                    body = body,
+                    recipientAgentIds = recipientIds,
+                )
+                _broadcastReport.value = report
+                _message.value = "Broadcast selesai: ${report.sentCount}/${report.total} terkirim"
+            } catch (e: Exception) {
+                _message.value = e.message ?: "Broadcast gagal"
+            }
         }
     }
 
-    private fun AgentEntity.toDomainAgent(): Agent =
+    private suspend fun recordAudit(agentId: String?, actorName: String, action: String, summary: String) {
+        auditLogDao.insert(
+            AuditLogEntity(
+                id = UUID.randomUUID().toString(),
+                action = action,
+                actorId = agentId ?: actorName,
+                targetId = agentId ?: "",
+                targetType = "agent",
+                detail = summary,
+                createdAtMillis = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    private fun AgentEntity.toDomainAgent(hasKey: Boolean): Agent =
         Agent(
             id = id,
             name = name,
@@ -193,5 +329,11 @@ class DashboardViewModel @Inject constructor(
             quotaUsed = quotaUsed,
             quotaResetsAtMillis = quotaResetsAtMillis,
             lastSeenAtMillis = lastSeenAtMillis,
+            modelName = modelName,
+            proxyUrl = proxyUrl,
+            isModerator = isModerator,
+            canSelfApprove = canSelfApprove,
+            webhookUrl = webhookUrl,
+            hasApiKey = hasKey,
         )
 }

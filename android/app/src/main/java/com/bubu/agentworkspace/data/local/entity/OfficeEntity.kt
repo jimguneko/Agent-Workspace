@@ -45,6 +45,8 @@ data class MessageEntity(
     val replyToId: String? = null,
     /** Comma-separated mention target ids, resolved by MentionParser. */
     val mentionTargetIds: String = "",
+    /** Serialized JSON array of ComposerAttachment references (never inline file bytes). */
+    val attachmentsJson: String = "",
     val createdAtMillis: Long,
 )
 

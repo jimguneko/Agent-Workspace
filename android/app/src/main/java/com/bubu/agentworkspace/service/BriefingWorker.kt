@@ -9,9 +9,11 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.bubu.agentworkspace.data.local.dao.AgentDao
+import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.BriefingScheduleDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
+import com.bubu.agentworkspace.data.local.entity.AuditLogEntity
 import com.bubu.agentworkspace.data.local.entity.MessageEntity
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.Ticket
@@ -24,19 +26,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
 /**
- * Morning Briefing, Solo side (docs/04 §3). Built by Hilt's WorkerFactory
- * (see AgentWorkspaceApp) — DAOs are injected.
- *
- * WorkManager cannot do an exact daily alarm at a WIB wall-clock time on
- * its own, so this worker runs hourly and only builds + posts the briefing
- * when the room's configured time (HH:mm WIB) has been reached and no
- * briefing has run today. That check lives in [shouldRunToday]; the
- * exact-alarm path (AlarmManager.setExactAndAllowWhileIdle) is a
- * documented follow-up.
- *
- * The briefing itself is deterministic (BriefingUseCase): counts from
- * Room, no LLM call, posted as a system message. No audit table exists
- * in Solo yet, so recentActivity is honestly empty (not invented).
+ * Morning Briefing, Solo side (docs/04 §3). Built by Hilt's WorkerFactory.
  */
 @HiltWorker
 class BriefingWorker @AssistedInject constructor(
@@ -46,16 +36,19 @@ class BriefingWorker @AssistedInject constructor(
     private val ticketDao: TicketDao,
     private val messageDao: MessageDao,
     private val agentDao: AgentDao,
-    private val briefingUseCase: BriefingUseCase = BriefingUseCase(),
+    private val auditLogDao: AuditLogDao,
+    private val briefingUseCase: BriefingUseCase,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val roomId = inputData.getString(KEY_ROOM_ID) ?: return Result.failure()
-        val schedule = scheduleDao.forRoom(roomId) ?: return Result.success()
-        if (!schedule.enabled) return Result.success()
-        val timeWib = schedule.timeWib
-        if (!shouldRunToday(timeWib, schedule.lastRunAtMillis ?: 0)) {
-            return Result.success()
+        val force = inputData.getBoolean(KEY_FORCE_NOW, false)
+        val schedule = scheduleDao.forRoom(roomId)
+        if (!force) {
+            if (schedule == null || !schedule.enabled) return Result.success()
+            if (!shouldRunToday(schedule.timeWib, schedule.lastRunAtMillis ?: 0)) {
+                return Result.success()
+            }
         }
         val now = System.currentTimeMillis()
         val tickets = ticketDao.ticketsForRoom(roomId).first().map { it.toDomainTicket() }
@@ -63,6 +56,8 @@ class BriefingWorker @AssistedInject constructor(
         val agentStatuses = agents.associate {
             it.id to runCatching { AgentStatus.valueOf(it.status) }.getOrDefault(AgentStatus.OFFLINE)
         }
+        val since24h = now - TimeUnit.DAYS.toMillis(1)
+        val recentAudits = auditLogDao.recentForRoom(roomId, since24h, 10).map { it.detail }
         val reviewTickets = tickets.filter { it.state == TicketState.REVIEW }
         val briefing = briefingUseCase.build(
             BriefingUseCase.Inputs(
@@ -70,7 +65,7 @@ class BriefingWorker @AssistedInject constructor(
                 tickets = tickets,
                 agentStatuses = agentStatuses,
                 agentNames = agents.associate { it.id to it.name },
-                recentAuditLines = emptyList(), // no Solo audit table yet — not invented
+                recentAuditLines = recentAudits,
                 approvalsWaiting = reviewTickets.size,
                 oldestApprovalTicketId = reviewTickets.minByOrNull { it.createdAtMillis }?.id,
                 nowMillis = now,
@@ -81,13 +76,26 @@ class BriefingWorker @AssistedInject constructor(
                 id = UUID.randomUUID().toString(),
                 roomId = roomId,
                 senderId = "system",
-                senderName = "Agent Workspace",
+                senderName = "Morning Briefing",
                 senderType = "system",
                 body = briefing.render(),
                 createdAtMillis = now,
             ),
         )
-        scheduleDao.upsert(schedule.copy(lastRunAtMillis = now))
+        if (schedule != null) {
+            scheduleDao.upsert(schedule.copy(lastRunAtMillis = now))
+        }
+        auditLogDao.insert(
+            AuditLogEntity(
+                id = UUID.randomUUID().toString(),
+                action = "briefing.posted",
+                actorId = "BriefingWorker",
+                targetId = roomId,
+                targetType = "room",
+                detail = "Morning briefing diposting ke channel",
+                createdAtMillis = now,
+            ),
+        )
         return Result.success()
     }
 
@@ -110,14 +118,9 @@ class BriefingWorker @AssistedInject constructor(
     companion object {
         const val KEY_ROOM_ID: String = "room_id"
         const val KEY_TIME_WIB: String = "time_wib"
-        const val KEY_LAST_RUN_MILLIS: String = "last_run_millis"
+        const val KEY_FORCE_NOW: String = "force_now"
         const val UNIQUE_WORK_PREFIX: String = "morning-briefing-"
 
-        /**
-         * True when [timeWib] (HH:mm, Asia/Jakarta) has been reached today
-         * and [lastRunMillis] is not already today (WIB).
-         * Pure + unit-testable; the WIB conversion uses java.time.
-         */
         fun shouldRunToday(timeWib: String, lastRunMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
             val zone = java.time.ZoneId.of("Asia/Jakarta")
             val now = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone)

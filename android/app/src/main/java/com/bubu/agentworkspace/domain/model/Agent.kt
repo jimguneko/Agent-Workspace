@@ -27,6 +27,12 @@ data class Agent(
     val quotaResetsAtMillis: Long? = null,
     val lastSeenAtMillis: Long? = null,
     val keepAliveEnabled: Boolean = false,
+    val modelName: String = "",
+    val proxyUrl: String? = null,
+    val isModerator: Boolean = false,
+    val canSelfApprove: Boolean = false,
+    val webhookUrl: String? = null,
+    val hasApiKey: Boolean = false,
 ) {
     val quotaRemaining: Long? get() = quotaLimit?.minus(quotaUsed)?.coerceAtLeast(0)
     val quotaFraction: Float? get() = quotaLimit?.let {

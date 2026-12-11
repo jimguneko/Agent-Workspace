@@ -1,7 +1,10 @@
 package com.bubu.agentworkspace.ui.office
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bubu.agentworkspace.ai.adapter.AdapterFactory
+import com.bubu.agentworkspace.data.local.SeedDataInitializer
 import com.bubu.agentworkspace.data.local.dao.AgentDao
 import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
@@ -9,35 +12,49 @@ import com.bubu.agentworkspace.data.local.dao.MessageDao
 import com.bubu.agentworkspace.data.local.dao.RoomDao
 import com.bubu.agentworkspace.data.local.dao.TicketApproverDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
+import com.bubu.agentworkspace.data.local.dao.UserDao
 import com.bubu.agentworkspace.data.local.entity.JobQueueEntity
+import com.bubu.agentworkspace.data.local.entity.MessageAckEntity
 import com.bubu.agentworkspace.data.local.entity.MessageEntity
 import com.bubu.agentworkspace.data.local.entity.RoomApproverEntity
 import com.bubu.agentworkspace.data.local.entity.TicketApproverEntity
 import com.bubu.agentworkspace.data.local.entity.TicketEntity
 import com.bubu.agentworkspace.domain.model.Agent
+import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.ApprovalPolicy
+import com.bubu.agentworkspace.domain.model.AttachmentKind
+import com.bubu.agentworkspace.domain.model.BroadcastDeliveryReport
 import com.bubu.agentworkspace.domain.model.ChannelType
 import com.bubu.agentworkspace.domain.model.ChatMessage
-import com.bubu.agentworkspace.domain.model.AttachmentKind
 import com.bubu.agentworkspace.domain.model.ComposerAttachment
 import com.bubu.agentworkspace.domain.model.MentionKind
+import com.bubu.agentworkspace.domain.model.MentionTarget
 import com.bubu.agentworkspace.domain.model.OfficeChannel
+import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.domain.model.QuotedMessage
 import com.bubu.agentworkspace.domain.model.Role
 import com.bubu.agentworkspace.domain.model.Ticket
 import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.usecase.AgentDispatch
 import com.bubu.agentworkspace.domain.usecase.AuditLogger
+import com.bubu.agentworkspace.domain.usecase.BroadcastUseCase
 import com.bubu.agentworkspace.domain.usecase.MentionParser
 import com.bubu.agentworkspace.domain.usecase.SmartSwitchUseCase
 import com.bubu.agentworkspace.domain.usecase.TicketQueueUseCase
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
+import com.bubu.agentworkspace.security.ApiKeyStore
+import com.bubu.agentworkspace.service.QueueWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Office ViewModel (docs/04 §1). Owns channel selection, chat, and the
@@ -62,10 +79,12 @@ data class OfficeUiState(
     val tickets: List<TicketEntity> = emptyList(),
     val agents: List<Agent> = emptyList(),
     val queueItems: List<JobQueueEntity> = emptyList(),
+    val members: List<MentionParser.RoomMember> = emptyList(),
     /** Agents @-mentioned that have not replied yet ("Waiting: <name>"). */
     val waitingAgentNames: List<String> = emptyList(),
     val ticketApprovers: List<TicketApproverEntity> = emptyList(),
     val roomApprovers: List<RoomApproverEntity> = emptyList(),
+    val broadcastReport: BroadcastDeliveryReport? = null,
     val replyToId: String? = null,
     val error: String? = null,
     val notice: String? = null,
@@ -82,22 +101,86 @@ class OfficeViewModel @Inject constructor(
     private val messageDao: MessageDao,
     private val ticketDao: TicketDao,
     private val approverDao: TicketApproverDao,
-    @Suppress("unused") private val knowledgeDao: KnowledgeDao,
+    private val knowledgeDao: KnowledgeDao,
     private val roomDao: RoomDao,
     private val agentDao: AgentDao,
     private val jobQueueDao: JobQueueDao,
     private val agentDispatch: AgentDispatch,
     private val workingTracker: WorkingTracker,
     private val auditLogger: AuditLogger,
+    private val userDao: UserDao,
+    private val apiKeyStore: ApiKeyStore,
+    private val adapterFactory: AdapterFactory,
+    private val broadcastUseCase: BroadcastUseCase,
+    private val ticketQueueUseCase: TicketQueueUseCase,
+    private val seedDataInitializer: SeedDataInitializer,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OfficeUiState())
     val state: StateFlow<OfficeUiState> = _state.asStateFlow()
 
     private val queueUseCase = TicketQueueUseCase()
+    private var activeCollectedChannelId: String? = null
+    private var messagesJob: Job? = null
+    private var ticketsJob: Job? = null
 
     init {
-        // Channels are Rooms in Room (docs/04 §1.1) — load them, do not leave the sidebar empty.
+        viewModelScope.launch {
+            seedDataInitializer.ensureSeededOnce()
+            adapterFactory.restoreAll()
+        }
+        viewModelScope.launch {
+            combine(agentDao.allAgents(), userDao.allUsers()) { agentEntities, userEntities ->
+                val domainAgents = agentEntities.map { entity ->
+                    Agent(
+                        id = entity.id,
+                        name = entity.name,
+                        emailOrId = entity.emailOrId,
+                        provider = runCatching { Provider.valueOf(entity.provider) }.getOrDefault(Provider.CUSTOM),
+                        status = runCatching { AgentStatus.valueOf(entity.status) }.getOrDefault(AgentStatus.OFFLINE),
+                        quotaLimit = entity.quotaLimit,
+                        quotaUsed = entity.quotaUsed,
+                        quotaResetsAtMillis = entity.quotaResetsAtMillis,
+                        lastSeenAtMillis = entity.lastSeenAtMillis,
+                        rolePrompt = entity.rolePrompt,
+                        modelName = entity.modelName,
+                        proxyUrl = entity.proxyUrl,
+                        isModerator = entity.isModerator,
+                        canSelfApprove = entity.canSelfApprove,
+                        webhookUrl = entity.webhookUrl,
+                        hasApiKey = apiKeyStore.hasApiKey(entity.id),
+                    )
+                }
+                val roomMembers = buildList {
+                    userEntities.forEach { u ->
+                        add(
+                            MentionParser.RoomMember(
+                                id = u.id,
+                                name = u.displayName,
+                                kind = MentionKind.HUMAN,
+                                role = u.role,
+                                isModerator = u.role == Role.MODERATOR.name || u.role == Role.ADMIN.name,
+                            ),
+                        )
+                    }
+                    agentEntities.forEach { a ->
+                        add(
+                            MentionParser.RoomMember(
+                                id = a.id,
+                                name = a.name,
+                                kind = MentionKind.AGENT,
+                                provider = a.provider.lowercase(),
+                                role = a.rolePrompt.ifBlank { a.provider },
+                                isModerator = a.isModerator,
+                            ),
+                        )
+                    }
+                }
+                domainAgents to roomMembers
+            }.collect { (domainAgents, roomMembers) ->
+                _state.value = _state.value.copy(agents = domainAgents, members = roomMembers)
+            }
+        }
         viewModelScope.launch {
             roomDao.allRooms().collect { rooms ->
                 val channels = rooms.map {
@@ -110,11 +193,17 @@ class OfficeViewModel @Inject constructor(
                         coManagerAgentId = it.coManagerAgentId,
                     )
                 }
+                val currentSelected = _state.value.selectedChannelId
+                val validSelected = currentSelected?.takeIf { id -> channels.any { it.id == id } }
+                    ?: channels.firstOrNull { it.name == "general" }?.id
+                    ?: channels.firstOrNull()?.id
                 _state.value = _state.value.copy(
                     channels = channels,
-                    selectedChannelId = _state.value.selectedChannelId ?: channels.firstOrNull()?.id,
+                    selectedChannelId = validSelected,
                 )
-                _state.value.selectedChannelId?.let { selectChannel(it) }
+                if (validSelected != null && validSelected != activeCollectedChannelId) {
+                    selectChannel(validSelected)
+                }
             }
         }
         // Agents (for @mention resolution, approver pickers, waiting names).
@@ -169,14 +258,40 @@ class OfficeViewModel @Inject constructor(
         _state.value = _state.value.copy(channels = channels)
     }
 
+    fun clearError() {
+        _state.value = _state.value.copy(error = null)
+    }
+
+    fun clearBroadcastReport() {
+        _state.value = _state.value.copy(broadcastReport = null)
+    }
+
     fun selectChannel(channelId: String) {
+        activeCollectedChannelId = channelId
+        messagesJob?.cancel()
+        ticketsJob?.cancel()
         _state.value = _state.value.copy(selectedChannelId = channelId, replyToId = null, error = null)
-        viewModelScope.launch {
-            messageDao.messagesForRoom(channelId).collect { entities ->
-                _state.value = _state.value.copy(messages = entities.map { it.toChatMessage() })
+
+        messagesJob = viewModelScope.launch {
+            combine(
+                messageDao.messagesForRoom(channelId),
+                messageDao.acksForRoom(channelId),
+            ) { entities, acks ->
+                val byId = entities.associateBy { it.id }
+                val acksByMsg = acks.groupBy({ it.messageId }, { it.ackerId })
+                val memberMap = _state.value.members.associateBy { it.id }
+                entities.map { entity ->
+                    entity.toChatMessage(
+                        byId = byId,
+                        acks = acksByMsg[entity.id].orEmpty(),
+                        memberMap = memberMap,
+                    )
+                }
+            }.collect { mapped ->
+                _state.value = _state.value.copy(messages = mapped)
             }
         }
-        viewModelScope.launch {
+        ticketsJob = viewModelScope.launch {
             ticketDao.ticketsForRoom(channelId).collect { tickets ->
                 // Approvers for these tickets + the room, so the Task Board
                 // can show Approve/Reject buttons for delegated approvers
@@ -192,9 +307,19 @@ class OfficeViewModel @Inject constructor(
         }
     }
 
-    /** + Channel — Admin/Moderator only. The caller persists the channel. */
+    /** + Channel & Broadcast — Admin/Moderator only. */
     fun canCreateChannel(): Boolean =
         _state.value.currentRole == Role.ADMIN || _state.value.currentRole == Role.MODERATOR
+
+    fun setChannelModerator(agentId: String?) {
+        val channelId = _state.value.selectedChannelId ?: return
+        if (!canCreateChannel()) return
+        viewModelScope.launch {
+            roomDao.updateCoManager(channelId, agentId)
+            val agentName = agentId?.let { id -> _state.value.agents.firstOrNull { it.id == id }?.name } ?: "None"
+            auditLogger.log("channel.moderator_changed", "owner", channelId, "room", "Moderator channel diubah ke $agentName")
+        }
+    }
 
     fun startReply(messageId: String) {
         _state.value = _state.value.copy(replyToId = messageId)
@@ -213,15 +338,16 @@ class OfficeViewModel @Inject constructor(
      * After the message is stored, every resolved @name/@ai agent target
      * is dispatched to its adapter (only that agent). No adapter ->
      * a visible "no_adapter" system message, never a pretended delivery.
+     * Also persists attachments & real tickets from `+ Task`, and
+     * dispatches live AI responses for any @mention (@name, @ai, @all, @provider).
      */
     fun sendMessage(
         body: String,
-        members: List<MentionParser.RoomMember>,
-        coManagerAgentId: String?,
+        members: List<MentionParser.RoomMember> = emptyList(),
+        coManagerAgentId: String? = null,
         attachments: List<ComposerAttachment> = emptyList(),
     ) {
         val channelId = _state.value.selectedChannelId ?: run {
-            // Audit v1.1 fix #2: never fail silently — the user must see why.
             _state.value = _state.value.copy(error = "Belum ada channel — buat channel dulu")
             return
         }
@@ -229,6 +355,7 @@ class OfficeViewModel @Inject constructor(
         val isDm = channel?.isDm == true
         val trimmed = body.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
+
         val oversized = attachments.firstOrNull {
             it.kind == AttachmentKind.FILE &&
                 (it.sizeBytes ?: 0) > ComposerAttachment.MAX_FILE_BYTES
@@ -237,38 +364,90 @@ class OfficeViewModel @Inject constructor(
             _state.value = _state.value.copy(error = "File too large (max 20 MB): ${oversized.displayName}")
             return
         }
-        // Solo members = caller members + every registered agent.
+        // Solo members = caller members + every registered agent (HEAD),
+        // falling back to the room's member list (v1.1).
         val agentMembers = _state.value.agents.map {
             MentionParser.RoomMember(
                 id = it.id, name = it.name, kind = MentionKind.AGENT,
                 provider = it.provider.name.lowercase(),
             )
         }
-        val allMembers = (members + agentMembers).distinctBy { it.id }
-        val resolution = MentionParser.parse(trimmed, allMembers, coManagerAgentId, isDm)
+        val effectiveMembers = if (members.isNotEmpty()) {
+            (members + agentMembers).distinctBy { it.id }
+        } else {
+            (_state.value.members + agentMembers).distinctBy { it.id }
+        }
+        val effectiveModeratorId = coManagerAgentId
+            ?: channel?.coManagerAgentId
+            ?: _state.value.agents.firstOrNull { it.isModerator }?.id
+
+        val resolution = MentionParser.parse(trimmed, effectiveMembers, effectiveModeratorId, isDm)
+        val recipientAgentIds = MentionParser.expandRecipients(
+            resolution = resolution,
+            members = effectiveMembers,
+            senderId = _state.value.currentUserId,
+        ).filter { targetId ->
+            effectiveMembers.any { it.id == targetId && it.kind == MentionKind.AGENT }
+        }
+
         viewModelScope.launch {
-            // Quoted reply must be in the same room.
             val replyTo = _state.value.replyToId?.let { messageDao.byIdInRoom(it, channelId) }
             if (_state.value.replyToId != null && replyTo == null) {
                 _state.value = _state.value.copy(error = "Quoted message is not in this room", replyToId = null)
                 return@launch
             }
+            val now = System.currentTimeMillis()
+            val firstAgentAssignee = recipientAgentIds.firstOrNull()
+
+            // Materialize any + Task attachments into real TicketEntity rows!
+            val persistedAttachments = attachments.map { att ->
+                if (att.kind == AttachmentKind.TASK) {
+                    val ticketId = UUID.randomUUID().toString()
+                    val title = att.displayName?.trim().takeUnless { it.isNullOrEmpty() }
+                        ?: trimmed.take(80).ifEmpty { "New Task" }
+                    ticketDao.insert(
+                        TicketEntity(
+                            id = ticketId,
+                            roomId = channelId,
+                            title = title,
+                            description = trimmed,
+                            state = TicketState.OPEN.name,
+                            assigneeId = firstAgentAssignee,
+                            assigneeType = if (firstAgentAssignee != null) "agent" else null,
+                            createdById = _state.value.currentUserId,
+                            createdAtMillis = now,
+                            updatedAtMillis = now,
+                        ),
+                    )
+                    auditLogger.log("ticket.created", _state.value.currentUserId, ticketId, "ticket", "Tiket dibuat dari chat: '${title.take(50)}'")
+                    att.copy(ref = ticketId, displayName = title)
+                } else {
+                    att
+                }
+            }
+
+            val mentionCsv = resolution.targets.mapNotNull { it.targetId }.distinct().joinToString(",")
             messageDao.insert(
                 MessageEntity(
                     id = UUID.randomUUID().toString(),
                     roomId = channelId,
                     senderId = _state.value.currentUserId,
                     senderName = "You",
-                    body = trimmed,
+                    body = trimmed.ifEmpty { "(Attachment)" },
                     replyToId = replyTo?.id,
-                    mentionTargetIds = resolution.targets.mapNotNull { it.targetId }.joinToString(","),
-                    createdAtMillis = System.currentTimeMillis(),
+                    mentionTargetIds = mentionCsv,
+                    attachmentsJson = serializeAttachments(persistedAttachments),
+                    createdAtMillis = now,
                 ),
             )
-            _state.value = _state.value.copy(replyToId = null, error = null)
+            val infoError = if (resolution.unresolved.isNotEmpty()) {
+                "Mention tidak dikenali: ${resolution.unresolved.joinToString(", ")} (gunakan @ai, @all, atau @NamaAgen)"
+            } else {
+                null
+            }
+            _state.value = _state.value.copy(replyToId = null, error = infoError)
             // @mention dispatch (v1.2 item 5): only the mentioned agents.
-            val recipientIds = MentionParser.expandRecipients(resolution, allMembers, _state.value.currentUserId)
-            val agentTargets = recipientIds
+            val agentTargets = recipientAgentIds
                 .mapNotNull { id -> _state.value.agents.firstOrNull { it.id == id } }
                 .take(10) // same cap as Broadcast (docs/03 §1)
             for (agent in agentTargets) {
@@ -276,6 +455,8 @@ class OfficeViewModel @Inject constructor(
             }
             refreshWaitingNames()
             for (agent in agentTargets) {
+                // v1.1: rebuild the adapter from Keystore if the registry is cold.
+                adapterFactory.ensureAdapter(agent.id)
                 val outcome = agentDispatch.dispatch(agent.id, channelId, "", trimmed)
                 val injected = when (outcome) {
                     is AgentDispatch.Result.Delivered -> outcome.injectedEntryIds
@@ -332,18 +513,189 @@ class OfficeViewModel @Inject constructor(
                 workingTracker.clearWaiting(agent.id)
             }
             refreshWaitingNames()
+
+            val infoError = if (resolution.unresolved.isNotEmpty()) {
+                "Mention tidak dikenali: ${resolution.unresolved.joinToString(", ")} (gunakan @ai, @all, atau @NamaAgen)"
+            } else {
+                null
+            }
+            _state.value = _state.value.copy(replyToId = null, error = infoError)
+            // NOTE (merge): @mention dispatch already ran above via AgentDispatch
+            // (v1.2 path). The v1.1 dispatchToAgents() below is retained but
+            // NOT called here — calling both would reply twice per agent.
+        }
+    }
+
+    private fun dispatchToAgents(roomId: String, userMessage: String, agentIds: List<String>) {
+        for (agentId in agentIds) {
+            viewModelScope.launch {
+                val agentEntity = agentDao.byId(agentId) ?: return@launch
+                setAgentWaiting(agentEntity.name, true)
+                try {
+                    val adapter = adapterFactory.ensureAdapter(agentId)
+                    if (adapter == null) {
+                        messageDao.insert(
+                            MessageEntity(
+                                id = UUID.randomUUID().toString(),
+                                roomId = roomId,
+                                senderId = "system",
+                                senderName = "System",
+                                senderType = "system",
+                                body = "⚠️ ${agentEntity.name} (${agentEntity.provider}) belum memiliki API key. Buka tab Dashboard → tombol 'Edit / Key' pada kartu ${agentEntity.name} untuk mengisi API key.",
+                                createdAtMillis = System.currentTimeMillis(),
+                            ),
+                        )
+                        return@launch
+                    }
+
+                    agentDao.updateStatus(agentId, AgentStatus.WORKING.name)
+                    val recentHistory = messageDao.recentForRoomOnce(roomId, 6)
+                        .reversed()
+                        .joinToString("\n") { "${it.senderName}: ${it.body.take(220)}" }
+                    val kb = knowledgeDao.readableForRoom(roomId)
+                        .take(2)
+                        .joinToString("\n") { "- ${it.title}: ${it.bodyMd.take(180)}" }
+
+                    val fullPrompt = buildString {
+                        if (kb.isNotBlank()) {
+                            appendLine("Shared Workspace Knowledge:\n$kb\n")
+                        }
+                        if (recentHistory.isNotBlank()) {
+                            appendLine("Recent Channel Context:\n$recentHistory\n")
+                        }
+                        append("Latest Message to reply to: $userMessage")
+                    }
+
+                    val result = adapter.sendMessage(fullPrompt)
+                    val now = System.currentTimeMillis()
+                    if (result.ok) {
+                        agentDao.updateLastSeen(agentId, now)
+                        agentDao.updateStatus(agentId, AgentStatus.IDLE.name)
+                        val replyText = result.replyText?.trim().orEmpty().ifEmpty { "(Empty response)" }
+                        messageDao.insert(
+                            MessageEntity(
+                                id = UUID.randomUUID().toString(),
+                                roomId = roomId,
+                                senderId = agentId,
+                                senderName = agentEntity.name,
+                                senderType = "agent",
+                                body = replyText,
+                                createdAtMillis = now,
+                            ),
+                        )
+                        auditLogger.log("chat.reply", agentId, roomId, "room", "${agentEntity.name} membalas pesan di channel (${result.tokensIn + result.tokensOut} token)")
+                    } else {
+                        agentDao.updateStatus(agentId, AgentStatus.ERROR.name)
+                        messageDao.insert(
+                            MessageEntity(
+                                id = UUID.randomUUID().toString(),
+                                roomId = roomId,
+                                senderId = "system",
+                                senderName = "System",
+                                senderType = "system",
+                                body = "❌ ${agentEntity.name} gagal merespons (${result.error ?: "adapter_error"}). Periksa API key / koneksi.",
+                                createdAtMillis = now,
+                            ),
+                        )
+                        auditLogger.log("chat.error", agentId, roomId, "room", "${agentEntity.name} error saat membalas: ${result.error ?: "adapter_error"}")
+                    }
+                } finally {
+                    setAgentWaiting(agentEntity.name, false)
+                }
+            }
+        }
+    }
+
+    private fun setAgentWaiting(agentName: String, waiting: Boolean) {
+        val current = _state.value.waitingAgentNames
+        val updated = if (waiting) {
+            (current + agentName).distinct()
+        } else {
+            current - agentName
+        }
+        _state.value = _state.value.copy(waitingAgentNames = updated)
+    }
+
+    fun sendBroadcast(body: String, recipientIds: List<String>) {
+        val channelId = _state.value.selectedChannelId ?: run {
+            _state.value = _state.value.copy(error = "Pilih atau buat channel terlebih dahulu")
+            return
+        }
+        val channel = _state.value.channels.firstOrNull { it.id == channelId }
+        if (channel?.isDm == true) {
+            _state.value = _state.value.copy(error = "Broadcast dinonaktifkan di ruang DM")
+            return
+        }
+        viewModelScope.launch {
+            val waitingNames = _state.value.agents.filter { it.id in recipientIds }.map { it.name }
+            waitingNames.forEach { setAgentWaiting(it, true) }
+            try {
+                messageDao.insert(
+                    MessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        roomId = channelId,
+                        senderId = _state.value.currentUserId,
+                        senderName = "You (Broadcast)",
+                        senderType = "human",
+                        body = "📢 $body",
+                        createdAtMillis = System.currentTimeMillis(),
+                    ),
+                )
+                val report = broadcastUseCase(
+                    roomId = channelId,
+                    senderId = _state.value.currentUserId,
+                    senderRole = _state.value.currentRole,
+                    body = body,
+                    recipientAgentIds = recipientIds,
+                )
+                _state.value = _state.value.copy(broadcastReport = report, error = null)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: "Broadcast gagal")
+            } finally {
+                waitingNames.forEach { setAgentWaiting(it, false) }
+            }
         }
     }
 
     fun ackMessage(messageId: String) {
         viewModelScope.launch {
             messageDao.insertAck(
-                com.bubu.agentworkspace.data.local.entity.MessageAckEntity(
+                MessageAckEntity(
                     messageId = messageId,
-                    ackerId = _state.value.currentUserId,
+                    ackerId = _state.value.currentUserId.ifBlank { SeedDataInitializer.OWNER_USER_ID },
                     ackedAtMillis = System.currentTimeMillis(),
                 ),
             )
+        }
+    }
+
+    /** Create a ticket directly from the Task Board. */
+    fun createTicket(title: String, description: String, assigneeAgentId: String?) {
+        val channelId = _state.value.selectedChannelId ?: run {
+            _state.value = _state.value.copy(error = "Belum ada channel — buat channel dulu")
+            return
+        }
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val stateName = if (assigneeAgentId != null) TicketState.CLAIMED.name else TicketState.OPEN.name
+            val ticketId = UUID.randomUUID().toString()
+            ticketDao.insert(
+                TicketEntity(
+                    id = ticketId,
+                    roomId = channelId,
+                    title = cleanTitle,
+                    description = description.trim(),
+                    state = stateName,
+                    assigneeId = assigneeAgentId,
+                    assigneeType = if (assigneeAgentId != null) "agent" else null,
+                    createdById = _state.value.currentUserId,
+                    createdAtMillis = now,
+                    updatedAtMillis = now,
+                ),
+            )
+            auditLogger.log("ticket.created", _state.value.currentUserId, ticketId, "ticket", "Tiket baru dibuat di Task Board: '${cleanTitle.take(50)}'")
         }
     }
 
@@ -351,7 +703,8 @@ class OfficeViewModel @Inject constructor(
      * Task Board move (drag or button). The state machine is the guard:
      * illegal transitions are rejected here, never applied. Moving to
      * DONE stamps completedAtMillis (v1.2 item 7); every move is audited.
-     */
+          * Task Board state transition (enforced strictly via TicketState.canTransition).
+ */
     fun moveTicket(ticket: TicketEntity, to: TicketState) {
         val from = runCatching { TicketState.valueOf(ticket.state) }.getOrNull() ?: return
         if (!TicketState.canTransition(from, to)) {
@@ -368,6 +721,64 @@ class OfficeViewModel @Inject constructor(
             ticketDao.update(updated)
             auditLogger.log("ticket.transition", _state.value.currentUserId, ticket.id, "ticket", "$from->$to")
             _state.value = _state.value.copy(error = null)
+        }
+    }
+
+    /** Enqueue an IN_PROGRESS or REVIEW ticket into the FIFO AI QueueWorker. */
+    fun queueTicketToAi(context: Context, ticketEntity: TicketEntity) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val room = roomDao.byId(ticketEntity.roomId)
+            val stateEnum = runCatching { TicketState.valueOf(ticketEntity.state) }.getOrDefault(TicketState.OPEN)
+            val domainTicket = Ticket(
+                id = ticketEntity.id,
+                roomId = ticketEntity.roomId,
+                title = ticketEntity.title,
+                description = ticketEntity.description,
+                state = stateEnum,
+                assigneeId = ticketEntity.assigneeId,
+                assigneeType = ticketEntity.assigneeType,
+                createdById = ticketEntity.createdById,
+                isQueued = ticketEntity.isQueued,
+                queuedAtMillis = ticketEntity.queuedAtMillis,
+                createdAtMillis = ticketEntity.createdAtMillis,
+                updatedAtMillis = ticketEntity.updatedAtMillis,
+            )
+            val policy = ApprovalPolicy(
+                roomRequiresApproval = room?.requireApproval == true,
+                roomAllowsSelfApprove = false,
+                approverCanSelfApprove = false,
+            )
+            val isAdmin = canCreateChannel()
+            val delegated = isDelegatedApprover(ticketEntity.id, _state.value.currentUserId)
+            when (val res = ticketQueueUseCase.canQueue(domainTicket, policy, isApproved = isAdmin, isDelegatedApprover = delegated, nowMillis = now)) {
+                is TicketQueueUseCase.QueueResult.Rejected -> {
+                    _state.value = _state.value.copy(error = res.reason)
+                }
+                is TicketQueueUseCase.QueueResult.Queued -> {
+                    ticketDao.update(
+                        ticketEntity.copy(
+                            isQueued = true,
+                            queuedAtMillis = now,
+                            updatedAtMillis = now,
+                        ),
+                    )
+                    jobQueueDao.insert(
+                        JobQueueEntity(
+                            id = res.job.id,
+                            ticketId = res.job.ticketId,
+                            attempts = 0,
+                            maxAttempts = res.job.maxAttempts,
+                            status = res.job.status.name,
+                            createdAtMillis = now,
+                            updatedAtMillis = now,
+                        ),
+                    )
+                    auditLogger.log("ticket.queued", _state.value.currentUserId, ticketEntity.id, "ticket", "Tiket '${ticketEntity.title.take(45)}' dimasukkan ke antrean AI FIFO")
+                    _state.value = _state.value.copy(error = null)
+                    QueueWorker.enqueueNow(context)
+                }
+            }
         }
     }
 
@@ -629,4 +1040,81 @@ class OfficeViewModel @Inject constructor(
         body = body,
         createdAtMillis = createdAtMillis,
     )
+    private fun MessageEntity.toChatMessage(
+        byId: Map<String, MessageEntity>,
+        acks: List<String>,
+        memberMap: Map<String, MentionParser.RoomMember>,
+    ): ChatMessage {
+        val quoted = replyToId?.let { qId ->
+            byId[qId]?.let { parent ->
+                QuotedMessage(
+                    messageId = parent.id,
+                    authorName = parent.senderName,
+                    text = parent.body,
+                )
+            }
+        }
+        val mentions = mentionTargetIds
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { targetId ->
+                val m = memberMap[targetId]
+                if (m != null) {
+                    MentionTarget(kind = m.kind, targetId = m.id, displayName = m.name, role = m.role)
+                } else {
+                    MentionTarget(kind = MentionKind.CHANNEL, targetId = targetId, displayName = targetId)
+                }
+            }
+        return ChatMessage(
+            id = id,
+            roomId = roomId,
+            senderId = senderId,
+            senderName = senderName,
+            senderType = senderType,
+            body = body,
+            replyTo = quoted,
+            mentions = mentions,
+            attachments = deserializeAttachments(attachmentsJson),
+            createdAtMillis = createdAtMillis,
+            acknowledgedBy = acks,
+        )
+    }
+
+    private fun serializeAttachments(items: List<ComposerAttachment>): String {
+        if (items.isEmpty()) return ""
+        val arr = JSONArray()
+        items.forEach { att ->
+            arr.put(
+                JSONObject()
+                    .put("kind", att.kind.name)
+                    .put("ref", att.ref ?: "")
+                    .put("displayName", att.displayName ?: "")
+                    .put("sizeBytes", att.sizeBytes ?: -1L),
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun deserializeAttachments(raw: String): List<ComposerAttachment> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val kind = runCatching { AttachmentKind.valueOf(obj.optString("kind")) }.getOrNull() ?: continue
+                    val size = obj.optLong("sizeBytes", -1L).takeIf { it >= 0L }
+                    add(
+                        ComposerAttachment(
+                            kind = kind,
+                            ref = obj.optString("ref").ifBlank { null },
+                            displayName = obj.optString("displayName").ifBlank { null },
+                            sizeBytes = size,
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
 }

@@ -1,12 +1,17 @@
 package com.bubu.agentworkspace.service
 
 import android.content.Context
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
+import com.bubu.agentworkspace.data.local.entity.AuditLogEntity
 import com.bubu.agentworkspace.data.local.entity.JobQueueEntity
-import androidx.hilt.work.HiltWorker
 import com.bubu.agentworkspace.domain.model.JobQueueItem
 import com.bubu.agentworkspace.domain.model.JobStatus
 import com.bubu.agentworkspace.domain.model.TicketState
@@ -14,25 +19,11 @@ import com.bubu.agentworkspace.domain.usecase.AuditLogger
 import com.bubu.agentworkspace.domain.usecase.TicketQueueUseCase
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * FIFO queue worker, Solo side (docs/04 §2.4).
- *
- * Runs inside the foreground OrchestratorService's WorkManager chain in the
- * full app — it deliberately does NOT touch OrchestratorService itself
- * (owned by the parallel Broadcast build). The [JobRunner] seam is how
- * the real adapter call is plugged in without this file depending on it.
- *
- * Flow per run: startup recovery (re-queue stale RUNNING once) -> take the
- * oldest due QUEUED job -> mark RUNNING -> run -> on success mark DONE
- * (ticket moves to DONE via the normal transition, by the caller) ->
- * on failure apply TicketQueueUseCase.onAttemptFailed: retry with
- * back-off, or EXHAUSTED -> ticket to BLOCKED + audit + WS ticket.blocked.
- *
- * NOTE (11 Des 2026, run 5): Room stores status as String
- * ([JobQueueEntity.status]), the domain model as [JobStatus] enum
- * ([JobQueueItem.status]). Convert at the DAO boundary — never pass an
- * Entity to [TicketQueueUseCase] or a String where a JobStatus is expected.
  */
 fun interface JobRunner {
     /** Runs the ticket's adapter job. Returns null on success, an error code on failure. */
@@ -70,6 +61,7 @@ class QueueWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val jobQueueDao: JobQueueDao,
     private val ticketDao: TicketDao,
+    private val auditLogDao: AuditLogDao,
     private val jobRunner: JobRunner,
     private val auditLogger: AuditLogger,
     private val queueUseCase: TicketQueueUseCase = TicketQueueUseCase(),
@@ -77,7 +69,6 @@ class QueueWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         val now = System.currentTimeMillis()
-        // Startup recovery: stale RUNNING jobs (older than 5 min) re-queued once.
         jobQueueDao.requeueStaleRunning(now - 5 * 60 * 1000L, now)
         val jobEntity = jobQueueDao.nextDue(now) ?: return Result.success()
         val job = jobEntity.toItem()
@@ -85,6 +76,10 @@ class QueueWorker @AssistedInject constructor(
         val error = jobRunner.run(job.ticketId)
         if (error == null) {
             jobQueueDao.update(job.copy(status = JobStatus.DONE, updatedAtMillis = System.currentTimeMillis()).toEntity())
+            // Drain any remaining due FIFO items sequentially
+            if (jobQueueDao.nextDue(System.currentTimeMillis()) != null) {
+                enqueueNow(applicationContext)
+            }
             return Result.success()
         }
         val outcome = queueUseCase.onAttemptFailed(
@@ -95,9 +90,12 @@ class QueueWorker @AssistedInject constructor(
         when (outcome) {
             is TicketQueueUseCase.AttemptResult.Retry -> {
                 jobQueueDao.update(outcome.job.toEntity())
+                val delayMs = (outcome.nextRetryAtMillis - System.currentTimeMillis()).coerceAtLeast(5_000L)
+                enqueueDelayed(applicationContext, delayMs)
             }
             is TicketQueueUseCase.AttemptResult.Exhausted -> {
-                jobQueueDao.update(outcome.job.copy(status = JobStatus.FAILED, updatedAtMillis = System.currentTimeMillis()).toEntity())
+                val failedAt = System.currentTimeMillis()
+                jobQueueDao.update(outcome.job.copy(status = JobStatus.FAILED, updatedAtMillis = failedAt).toEntity())
                 auditLogger.log(
                     "ticket.queue_exhausted", "worker", job.ticketId, "ticket",
                     "attempts=${outcome.job.attempts} last_error=${outcome.job.lastError ?: ""}",
@@ -113,7 +111,18 @@ class QueueWorker @AssistedInject constructor(
                             ticket.copy(
                                 state = TicketState.BLOCKED.name,
                                 isQueued = false,
-                                updatedAtMillis = System.currentTimeMillis(),
+                                updatedAtMillis = failedAt,
+                            ),
+                        )
+                        auditLogDao.insert(
+                            AuditLogEntity(
+                                id = UUID.randomUUID().toString(),
+                                action = "ticket.blocked",
+                                actorId = ticket.assigneeId ?: "QueueWorker",
+                                targetId = ticket.id,
+                                targetType = "ticket",
+                                detail = "Tiket '${ticket.title.take(50)}' dipindah ke BLOCKED setelah 3x gagal ($error)",
+                                createdAtMillis = failedAt,
                             ),
                         )
                         auditLogger.log("ticket.transition", "worker", ticket.id, "ticket", "$from->BLOCKED")
@@ -125,5 +134,29 @@ class QueueWorker @AssistedInject constructor(
             }
         }
         return Result.success()
+    }
+
+    companion object {
+        private const val UNIQUE_WORK_NAME = "agent_workspace_fifo_queue"
+
+        fun enqueueNow(context: Context) {
+            val request = OneTimeWorkRequestBuilder<QueueWorker>().build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_WORK_NAME,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request,
+            )
+        }
+
+        fun enqueueDelayed(context: Context, delayMillis: Long) {
+            val request = OneTimeWorkRequestBuilder<QueueWorker>()
+                .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "$UNIQUE_WORK_NAME-retry",
+                ExistingWorkPolicy.REPLACE,
+                request,
+            )
+        }
     }
 }

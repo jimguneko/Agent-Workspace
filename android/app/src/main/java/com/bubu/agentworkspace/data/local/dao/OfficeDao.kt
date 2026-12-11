@@ -24,6 +24,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE roomId = :roomId ORDER BY createdAtMillis ASC")
     fun messagesForRoom(roomId: String): Flow<List<MessageEntity>>
 
+    @Query("SELECT * FROM messages WHERE roomId = :roomId ORDER BY createdAtMillis DESC LIMIT :limit")
+    suspend fun recentForRoomOnce(roomId: String, limit: Int = 8): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): MessageEntity?
 
@@ -36,6 +39,9 @@ interface MessageDao {
 
     @Query("SELECT ackerId FROM message_acks WHERE messageId = :messageId")
     suspend fun ackersFor(messageId: String): List<String>
+
+    @Query("SELECT ma.* FROM message_acks ma INNER JOIN messages m ON m.id = ma.messageId WHERE m.roomId = :roomId")
+    fun acksForRoom(roomId: String): Flow<List<MessageAckEntity>>
 }
 
 @Dao
@@ -150,7 +156,7 @@ interface KnowledgeDao {
     @Query("SELECT * FROM knowledge_entries WHERE roomId IS NULL OR isGlobal = 1 ORDER BY updatedAtMillis DESC")
     fun global(): Flow<List<KnowledgeEntryEntity>>
 
-    @Query("SELECT * FROM knowledge_entries WHERE roomId = :roomId AND allowAiRead = 1 ORDER BY updatedAtMillis DESC")
+    @Query("SELECT * FROM knowledge_entries WHERE (roomId = :roomId OR isGlobal = 1) AND allowAiRead = 1 ORDER BY updatedAtMillis DESC")
     suspend fun readableForRoom(roomId: String): List<KnowledgeEntryEntity>
 
     /** Global Notebook entries, one-shot (for prompt injection). */
@@ -182,4 +188,15 @@ interface AuditLogDao {
 
     @Query("SELECT * FROM audit_logs ORDER BY createdAtMillis DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<AuditLogEntity>
+
+    /** Same as [recentFor] with a default limit (v1.1 callers). */
+    @Query("SELECT * FROM audit_logs WHERE targetId = :agentId OR actorId = :agentId ORDER BY createdAtMillis DESC LIMIT :limit")
+    suspend fun recentForAgent(agentId: String, limit: Int = 10): List<AuditLogEntity>
+
+    /** Rows for one room (targetId = room, plus workspace-wide rows) since a timestamp. */
+    @Query("SELECT * FROM audit_logs WHERE (targetId = :roomId OR targetId = '') AND createdAtMillis >= :sinceMillis ORDER BY createdAtMillis DESC LIMIT :limit")
+    suspend fun recentForRoom(roomId: String, sinceMillis: Long, limit: Int = 10): List<AuditLogEntity>
+
+    @Query("SELECT * FROM audit_logs ORDER BY createdAtMillis DESC LIMIT :limit")
+    fun recentAll(limit: Int = 30): Flow<List<AuditLogEntity>>
 }

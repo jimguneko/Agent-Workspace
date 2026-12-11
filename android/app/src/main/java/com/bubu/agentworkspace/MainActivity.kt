@@ -8,13 +8,19 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricPrompt
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,12 +49,6 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.DataStore
@@ -57,12 +57,14 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.bubu.agentworkspace.ai.adapter.AdapterFactory
+import com.bubu.agentworkspace.data.local.SeedDataInitializer
 import com.bubu.agentworkspace.data.local.dao.AgentDao
+import com.bubu.agentworkspace.data.local.dao.AgentSettingsDao
 import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.RoomDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
@@ -80,6 +82,7 @@ import com.bubu.agentworkspace.domain.model.Provider
 import com.bubu.agentworkspace.domain.model.Role
 import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.usecase.AuditLogger
+import com.bubu.agentworkspace.domain.model.UsageRange
 import com.bubu.agentworkspace.domain.usecase.KeepAliveUseCase
 import com.bubu.agentworkspace.domain.usecase.MonitorUseCase
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
@@ -88,6 +91,7 @@ import com.bubu.agentworkspace.security.AppLockManager
 import com.bubu.agentworkspace.security.AppLockState
 import com.bubu.agentworkspace.security.LockMethod
 import com.bubu.agentworkspace.security.StoragePermissions
+import com.bubu.agentworkspace.service.OrchestratorService
 import com.bubu.agentworkspace.ui.agent.AgentDetailScreen
 import com.bubu.agentworkspace.ui.agent.AgentDetailViewModel
 import com.bubu.agentworkspace.ui.dashboard.DashboardScreen
@@ -108,30 +112,21 @@ import com.bubu.agentworkspace.ui.settings.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Single-activity app shell. Bottom navigation: Dashboard (agents),
- * Office (rooms / chat / tasks), Monitor (usage), Session (login +
- * keep-alive). Agent detail is a separate route.
- *
- * Solo mode is the default: everything here reads Room. Remote mode
- * (FastAPI via Tailscale) reuses the same screens with the Remote
- * MonitorApi / Office APIs — that switch is a follow-up, the screens
- * are already built around the same models.
- *
- * v1.1 (docs/11):
- * - App lock gate: [AppLockGate] shows the lock/setup screens BEFORE
- *   any app content on cold start, and re-locks after 60 s in
- *   background. FragmentActivity (not ComponentActivity) because
- *   BiometricPrompt requires it.
- * - File attach: real SAF picker (OpenDocument) with a per-version
- *   storage permission request (Android 12 and below only).
+ * Single-activity app shell. Bottom navigation:
+ * Dashboard (agents), Office (rooms / chat / tasks), Monitor (usage),
+ * Session (app lock + keep-alive), and Settings (ID/EN, Solo/Remote,
+ * Proxy/VPN check, Morning Briefing, Seed data, Audit Log).
  */
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
     @Inject lateinit var agentDao: AgentDao
+    @Inject lateinit var agentSettingsDao: AgentSettingsDao
     @Inject lateinit var roomDao: RoomDao
     @Inject lateinit var ticketDao: TicketDao
     @Inject lateinit var auditLogDao: AuditLogDao
@@ -140,7 +135,9 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var keepAliveUseCase: KeepAliveUseCase
     @Inject lateinit var monitorUseCase: MonitorUseCase
     @Inject lateinit var adapterRegistry: AdapterRegistry
+    @Inject lateinit var adapterFactory: AdapterFactory
     @Inject lateinit var apiKeyStore: ApiKeyStore
+    @Inject lateinit var seedDataInitializer: SeedDataInitializer
     @Inject lateinit var dataStore: DataStore<Preferences>
 
     private lateinit var appLock: AppLockManager
@@ -160,13 +157,26 @@ class MainActivity : FragmentActivity() {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    // Includes user cancel and lockout — the UI offers retry.
                     biometricCallback?.invoke(false)
                     biometricCallback = null
                 }
-                // onAuthenticationFailed: the prompt stays open, the user
-                // retries inside it — no callback needed.
             },
+        )
+        val deps = MainDeps(
+            agentDao = agentDao,
+            agentSettingsDao = agentSettingsDao,
+            roomDao = roomDao,
+            ticketDao = ticketDao,
+            auditLogDao = auditLogDao,
+            keepAliveUseCase = keepAliveUseCase,
+            monitorUseCase = monitorUseCase,
+            adapterRegistry = adapterRegistry,
+            adapterFactory = adapterFactory,
+            apiKeyStore = apiKeyStore,
+            seedDataInitializer = seedDataInitializer,
+            workingTracker = workingTracker,
+            auditLogger = auditLogger,
+            dataStore = dataStore,
         )
         setContent {
             MaterialTheme {
@@ -178,26 +188,12 @@ class MainActivity : FragmentActivity() {
                 AppLockGate(
                     appLock = appLock,
                     onRequestBiometric = ::requestBiometricAuth,
-                    agentDao = agentDao,
-                    roomDao = roomDao,
-                    ticketDao = ticketDao,
-                    auditLogDao = auditLogDao,
-                    workingTracker = workingTracker,
-                    auditLogger = auditLogger,
-                    keepAliveUseCase = keepAliveUseCase,
-                    monitorUseCase = monitorUseCase,
-                    adapterRegistry = adapterRegistry,
-                    apiKeyStore = apiKeyStore,
+                    deps = deps,
                 )
             }
         }
     }
 
-    /**
-     * Shows the system biometric prompt. Fingerprint / face, falling
-     * back to the device PIN / pattern / password (DEVICE_CREDENTIAL).
-     * With DEVICE_CREDENTIAL allowed, no negative button may be set.
-     */
     fun requestBiometricAuth(onResult: (Boolean) -> Unit) {
         biometricCallback = onResult
         val info = BiometricPrompt.PromptInfo.Builder()
@@ -209,9 +205,25 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+private class MainDeps(
+    val agentDao: AgentDao,
+    val agentSettingsDao: AgentSettingsDao,
+    val roomDao: RoomDao,
+    val ticketDao: TicketDao,
+    val auditLogDao: AuditLogDao,
+    val keepAliveUseCase: KeepAliveUseCase,
+    val monitorUseCase: MonitorUseCase,
+    val adapterRegistry: AdapterRegistry,
+    val adapterFactory: AdapterFactory,
+    val apiKeyStore: ApiKeyStore,
+    val seedDataInitializer: SeedDataInitializer,
+    val workingTracker: WorkingTracker,
+    val auditLogger: AuditLogger,
+    val dataStore: DataStore<Preferences>,
+)
+
 private enum class Gate { Loading, Setup, Locked, Unlocked }
 
-/** Overlays shown on top of the app (Session screen lock actions). */
 private enum class LockOverlay {
     None, Setup, VerifyDisable, VerifyChangePin, ChangePinForm, VerifyToBiometric, VerifyToPin
 }
@@ -220,16 +232,7 @@ private enum class LockOverlay {
 private fun AppLockGate(
     appLock: AppLockManager,
     onRequestBiometric: ((Boolean) -> Unit) -> Unit,
-    agentDao: AgentDao,
-    roomDao: RoomDao,
-    ticketDao: TicketDao,
-    auditLogDao: AuditLogDao,
-    workingTracker: WorkingTracker,
-    auditLogger: AuditLogger,
-    keepAliveUseCase: KeepAliveUseCase,
-    monitorUseCase: MonitorUseCase,
-    adapterRegistry: AdapterRegistry,
-    apiKeyStore: ApiKeyStore,
+    deps: MainDeps,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -238,8 +241,6 @@ private fun AppLockGate(
     var sessionUnlocked by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(LockOverlay.None) }
 
-    // Re-lock after 60 s in background (docs/11). The observer reads
-    // the latest values via rememberUpdatedState so it never goes stale.
     val unlockedRef = rememberUpdatedState(sessionUnlocked)
     val lockEnabledRef = rememberUpdatedState(lockState?.enabled == true)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -262,8 +263,6 @@ private fun AppLockGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Capture into a local val: smart-cast on the delegated `lockState`
-    // property is impossible (it re-reads the State on every access).
     val currentLock = lockState
     val gate = when {
         currentLock == null -> Gate.Loading
@@ -293,23 +292,13 @@ private fun AppLockGate(
                 onUnlocked = { sessionUnlocked = true },
             )
             Gate.Unlocked -> AppNav(
-                agentDao = agentDao,
-                roomDao = roomDao,
-                ticketDao = ticketDao,
-                auditLogDao = auditLogDao,
-                workingTracker = workingTracker,
-                auditLogger = auditLogger,
-                keepAliveUseCase = keepAliveUseCase,
-                monitorUseCase = monitorUseCase,
-                adapterRegistry = adapterRegistry,
-                apiKeyStore = apiKeyStore,
+                deps = deps,
                 lockState = lockState,
                 biometricAvailable = biometricAvailable,
                 onLockOverlayChange = { overlay = it },
             )
         }
 
-        // Lock overlays (from the Session screen) sit on top of the app.
         if (gate == Gate.Unlocked) {
             when (overlay) {
                 LockOverlay.None -> {}
@@ -381,16 +370,7 @@ private data class NavItem(val route: String, val label: String, val icon: Image
 
 @Composable
 private fun AppNav(
-    agentDao: AgentDao,
-    roomDao: RoomDao,
-    ticketDao: TicketDao,
-    auditLogDao: AuditLogDao,
-    workingTracker: WorkingTracker,
-    auditLogger: AuditLogger,
-    keepAliveUseCase: KeepAliveUseCase,
-    monitorUseCase: MonitorUseCase,
-    adapterRegistry: AdapterRegistry,
-    apiKeyStore: ApiKeyStore,
+    deps: MainDeps,
     lockState: AppLockState?,
     biometricAvailable: Boolean,
     onLockOverlayChange: (LockOverlay) -> Unit,
@@ -402,9 +382,20 @@ private fun AppNav(
     var showCreateChannel by remember { mutableStateOf(false) }
     var pendingAttachment by remember { mutableStateOf<ComposerAttachment?>(null) }
 
-    // Real file picker (docs/11): SAF OpenDocument — the user picks one
-    // file from Android storage. The URI is kept by reference only
-    // (never base64), with a persistable read grant; 20 MB max.
+    val language by remember(deps.dataStore) {
+        deps.dataStore.data.map { it[SettingsViewModel.KEY_LANGUAGE] ?: "id" }
+    }.collectAsState(initial = "id")
+    val isId = language == "id"
+
+    // Ensure seed data + Keystore adapters + Keep-Alive service sync on unlock
+    LaunchedEffect(Unit) {
+        deps.seedDataInitializer.ensureSeededOnce()
+        deps.adapterFactory.restoreAll()
+        if (deps.keepAliveUseCase.globalEnabled().first()) {
+            OrchestratorService.setRunning(context, true)
+        }
+    }
+
     val pickFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -416,8 +407,7 @@ private fun AppNav(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             } catch (_: SecurityException) {
-                // A one-off read grant is enough to attach; the
-                // persistable grant is a bonus, not a requirement.
+                // One-off read grant is sufficient.
             }
             val (name, size) = resolveFileInfo(context, uri)
             if (size != null && size > ComposerAttachment.MAX_FILE_BYTES) {
@@ -483,23 +473,16 @@ private fun AppNav(
                 DashboardScreen(
                     viewModel = vm,
                     onOpenAgent = { navController.navigate("agent/$it") },
-                    onLogoutAgent = { navController.navigate("session") },
+                    isIndonesian = isId,
                 )
             }
             composable("office") {
                 val vm: OfficeViewModel = hiltViewModel()
-                // Solo owner is admin (audit v1.1 fix #2): without this
-                // the + Channel button stays hidden (role defaults to
-                // MEMBER) and Office is unusable on a fresh install.
-                LaunchedEffect(Unit) { vm.setIdentity("owner", Role.ADMIN) }
+                LaunchedEffect(Unit) { vm.setIdentity(SeedDataInitializer.OWNER_USER_ID, Role.ADMIN) }
                 OfficeScreen(
                     viewModel = vm,
-                    members = emptyList(), // Room members have no Solo DAO yet; unresolved mentions stay plain text.
                     onCreateChannel = { showCreateChannel = true },
                     onAttachFile = {
-                        // Android 12 and below: ask for the legacy read
-                        // permission first. Android 13+: the SAF picker
-                        // needs no permission at all (docs/11).
                         if (StoragePermissions.needsRuntimeRequestBeforePicker() &&
                             !StoragePermissions.hasLegacyReadPermission(context)
                         ) {
@@ -508,8 +491,6 @@ private fun AppNav(
                             pickFileLauncher.launch(arrayOf("*/*"))
                         }
                     },
-                    // Reached only when there are no tickets at all —
-                    // OfficeScreen shows its own ticket picker otherwise.
                     onAttachTicket = { scope.launch { snackbarHostState.showSnackbar("No tickets yet — create a task first.") } },
                     onOpenAgentDetail = { navController.navigate("agent/$it") },
                     pendingAttachment = pendingAttachment,
@@ -523,10 +504,7 @@ private fun AppNav(
             }
             composable("session") {
                 SessionTab(
-                    agentDao = agentDao,
-                    keepAliveUseCase = keepAliveUseCase,
-                    adapterRegistry = adapterRegistry,
-                    apiKeyStore = apiKeyStore,
+                    deps = deps,
                     onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                     lockState = lockState,
                     biometricAvailable = biometricAvailable,
@@ -550,14 +528,8 @@ private fun AppNav(
                 val agentId = backStackEntry.arguments?.getString("agentId") ?: ""
                 AgentDetailTab(
                     agentId = agentId,
-                    agentDao = agentDao,
-                    roomDao = roomDao,
-                    ticketDao = ticketDao,
-                    auditLogDao = auditLogDao,
-                    workingTracker = workingTracker,
-                    auditLogger = auditLogger,
-                    monitorUseCase = monitorUseCase,
-                    onTokenUnavailable = { scope.launch { snackbarHostState.showSnackbar("Agent tokens are Remote-mode only") } },
+                    deps = deps,
+                    onTokenUnavailable = { scope.launch { snackbarHostState.showSnackbar("Agent tokens require active Remote server") } },
                 )
             }
         }
@@ -568,7 +540,16 @@ private fun AppNav(
             onDismiss = { showCreateChannel = false },
             onCreate = { name ->
                 scope.launch {
-                    roomDao.insert(RoomEntity(id = UUID.randomUUID().toString(), name = name))
+                    val roomId = UUID.randomUUID().toString()
+                    val defaultMod = deps.agentDao.allAgentsOnce().firstOrNull { it.isModerator }?.id
+                    deps.roomDao.insert(
+                        RoomEntity(
+                            id = roomId,
+                            name = name,
+                            coManagerAgentId = defaultMod,
+                        ),
+                    )
+                    deps.auditLogger.log("channel.created", "owner", roomId, "room", "Channel #$name dibuat")
                     showCreateChannel = false
                 }
             },
@@ -576,12 +557,13 @@ private fun AppNav(
     }
 }
 
-/** Display name + size of a SAF-picked file, via ContentResolver. */
 private fun resolveFileInfo(context: Context, uri: Uri): Pair<String?, Long?> {
     context.contentResolver.query(
         uri,
         arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-        null, null, null,
+        null,
+        null,
+        null,
     )?.use { cursor ->
         if (cursor.moveToFirst()) {
             val name = cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
@@ -595,36 +577,49 @@ private fun resolveFileInfo(context: Context, uri: Uri): Pair<String?, Long?> {
 
 @Composable
 private fun SessionTab(
-    agentDao: AgentDao,
-    keepAliveUseCase: KeepAliveUseCase,
-    adapterRegistry: AdapterRegistry,
-    apiKeyStore: ApiKeyStore,
+    deps: MainDeps,
     onShowSnackbar: (String) -> Unit,
     lockState: AppLockState?,
     biometricAvailable: Boolean,
     onLockOverlayChange: (LockOverlay) -> Unit,
 ) {
-    val agents by agentDao.allAgents().collectAsState(initial = emptyList())
-    val globalEnabled by keepAliveUseCase.globalEnabled().collectAsState(initial = false)
-    val globalInterval by keepAliveUseCase.globalIntervalMinutes().collectAsState(initial = 0)
+    val context = LocalContext.current
+    val agents by deps.agentDao.allAgents().collectAsState(initial = emptyList())
+    val settingsList by deps.agentSettingsDao.allSettingsFlow().collectAsState(initial = emptyList())
+    val settingsMap = remember(settingsList) { settingsList.associateBy { it.agentId } }
+    val globalEnabled by deps.keepAliveUseCase.globalEnabled().collectAsState(initial = false)
+    val globalInterval by deps.keepAliveUseCase.globalIntervalMinutes().collectAsState(initial = 0)
     val scope = rememberCoroutineScope()
+
     SessionScreen(
-        agents = agents.map { it.toDomainAgent() },
+        agents = agents.map { entity ->
+            entity.toDomainAgent(
+                keepAliveEnabled = settingsMap[entity.id]?.keepAliveEnabled == true,
+                hasKey = deps.apiKeyStore.hasApiKey(entity.id),
+            )
+        },
         globalEnabled = globalEnabled,
         globalIntervalMinutes = globalInterval,
         onGlobalChange = { enabled, minutes ->
-            scope.launch { keepAliveUseCase.setGlobal(enabled, minutes) }
+            scope.launch {
+                deps.keepAliveUseCase.setGlobal(enabled, minutes)
+                OrchestratorService.setRunning(context, enabled)
+            }
         },
         onPerAgentChange = { agentId, enabled, minutes ->
-            scope.launch { keepAliveUseCase.setPerAgent(agentId, enabled, minutes) }
+            scope.launch {
+                val effectiveMin = if (enabled) (if (minutes > 0) minutes else 15) else 0
+                deps.keepAliveUseCase.setPerAgent(agentId, enabled, effectiveMin)
+            }
         },
-        // Logout session (audit v1.1 fix #1): drop the live adapter and
-        // delete the stored API key. The agent row itself stays.
         onLogout = { agentId ->
             scope.launch {
-                adapterRegistry.unregister(agentId)
-                apiKeyStore.deleteApiKey(agentId)
-                onShowSnackbar("Session logged out")
+                val name = deps.agentDao.byId(agentId)?.name ?: agentId.take(8)
+                deps.adapterRegistry.unregister(agentId)
+                deps.apiKeyStore.deleteApiKey(agentId)
+                deps.agentDao.updateStatus(agentId, AgentStatus.OFFLINE.name)
+                deps.auditLogger.log("agent.logout", "owner", agentId, "agent", "Sesi & API key $name dihapus dari Keystore")
+                onShowSnackbar("Sesi $name di-logout")
             }
         },
         lockEnabled = lockState?.enabled == true,
@@ -634,7 +629,6 @@ private fun SessionTab(
             null -> null
         },
         biometricAvailable = biometricAvailable,
-        // Turning the lock OFF requires re-auth (docs/11).
         onLockToggle = { enabled ->
             onLockOverlayChange(if (enabled) LockOverlay.Setup else LockOverlay.VerifyDisable)
         },
@@ -647,36 +641,34 @@ private fun SessionTab(
 @Composable
 private fun AgentDetailTab(
     agentId: String,
-    agentDao: AgentDao,
-    roomDao: RoomDao,
-    ticketDao: TicketDao,
-    auditLogDao: AuditLogDao,
-    workingTracker: WorkingTracker,
-    auditLogger: AuditLogger,
-    monitorUseCase: MonitorUseCase,
+    deps: MainDeps,
     onTokenUnavailable: () -> Unit,
 ) {
     val vm: AgentDetailViewModel = hiltViewModel()
     val scope = rememberCoroutineScope()
     var reloadTick by remember { mutableStateOf(0) }
-    val workingIds by workingTracker.working.collectAsState()
-    val waitingIds by workingTracker.waiting.collectAsState()
+    val workingIds by deps.workingTracker.working.collectAsState()
+    val waitingIds by deps.workingTracker.waiting.collectAsState()
+    val workspaceMode by remember(deps.dataStore) {
+        deps.dataStore.data.map { it[SettingsViewModel.KEY_MODE] ?: "SOLO" }
+    }.collectAsState(initial = "SOLO")
+
     LaunchedEffect(agentId, reloadTick) {
-        val entity = agentDao.byId(agentId)
+        val entity = deps.agentDao.byId(agentId)
         if (entity == null) {
             vm.loadError("Agent not found")
         } else {
-            val agent = entity.toDomainAgent()
-            val tickets = ticketDao.forAssignee(agentId)
+            val agent = entity.toDomainAgent(hasKey = deps.apiKeyStore.hasApiKey(agentId))
+            val tickets = deps.ticketDao.forAssignee(agentId)
             val byState = tickets.groupingBy {
                 runCatching { TicketState.valueOf(it.state) }.getOrDefault(TicketState.OPEN)
             }.eachCount()
-            val usageToday = monitorUseCase.usageFor(agentId, com.bubu.agentworkspace.domain.model.UsageRange.TODAY)
-            val usage7d = monitorUseCase.usageFor(agentId, com.bubu.agentworkspace.domain.model.UsageRange.LAST_7_DAYS)
+            val usageToday = deps.monitorUseCase.usageFor(agentId, UsageRange.TODAY)
+            val usage7d = deps.monitorUseCase.usageFor(agentId, UsageRange.LAST_7_DAYS)
             // Assigned channels (v1.2 item 4), honestly sourced — Solo has
             // no RoomMember DAO, so: rooms the agent co-manages + rooms of
             // tickets assigned to the agent. No membership is invented.
-            val allRooms = roomDao.allRoomsOnce()
+            val allRooms = deps.roomDao.allRoomsOnce()
             val coManaged = allRooms.filter { it.coManagerAgentId == agentId }
             val ticketRooms = tickets.map { it.roomId }.distinct()
                 .mapNotNull { roomId -> allRooms.firstOrNull { it.id == roomId } }
@@ -692,21 +684,21 @@ private fun AgentDetailTab(
             }
             // Recent activity (v1.2 item 4): real Solo audit log, last 10.
             val dateFormat = java.text.DateFormat.getDateTimeInstance()
-            val recentActivity = auditLogDao.recentFor(agentId, 10).map { row ->
+            val recentActivity = deps.auditLogDao.recentFor(agentId, 10).map { row ->
                 val whenText = dateFormat.format(java.util.Date(row.createdAtMillis))
                 "${row.action} — ${row.detail.ifBlank { row.targetType }} — $whenText"
             }
             vm.load(
                 AgentDetail(
                     agent = agent,
-                    isOnline = vm.isOnline(agent.lastSeenAtMillis),
+                    isOnline = vm.isOnline(agent.lastSeenAtMillis) || agent.hasApiKey,
                     assignedChannels = assignedChannels,
                     ticketsByState = byState,
                     ticketsCompleted = byState[TicketState.DONE] ?: 0,
                     ticketsInReview = byState[TicketState.REVIEW] ?: 0,
                     ticketsBlocked = byState[TicketState.BLOCKED] ?: 0,
                     avgResponseMillis = usage7d.avgResponseMillis.takeIf { usage7d.apiCalls > 0 },
-                    avgOpenToDoneMillis = ticketDao.avgOpenToDoneMillis(agentId),
+                    avgOpenToDoneMillis = deps.ticketDao.avgOpenToDoneMillis(agentId),
                     usageToday = AgentUsageSummary(usageToday.messagesSent, usageToday.messagesReceived, usageToday.tokensIn, usageToday.tokensOut, usageToday.apiCalls, usageToday.errors),
                     usage7d = AgentUsageSummary(usage7d.messagesSent, usage7d.messagesReceived, usage7d.tokensIn, usage7d.tokensOut, usage7d.apiCalls, usage7d.errors),
                     recentActivity = recentActivity,
@@ -719,7 +711,7 @@ private fun AgentDetailTab(
     }
     AgentDetailScreen(
         viewModel = vm,
-        isRemoteMode = false,
+        isRemoteMode = workspaceMode == "REMOTE",
         onIssueToken = { onTokenUnavailable() },
         onRevokeToken = { onTokenUnavailable() },
         isWorking = workingIds.contains(agentId),
@@ -727,31 +719,40 @@ private fun AgentDetailTab(
         // Self-approve toggle (v1.2 item 2): Solo owner only, audited.
         onToggleSelfApprove = { allowed ->
             scope.launch {
-                agentDao.updateCanSelfApprove(agentId, allowed)
-                auditLogger.log("self_approve.changed", "owner", agentId, "agent", if (allowed) "enabled" else "disabled")
+                deps.agentDao.updateCanSelfApprove(agentId, allowed)
+                deps.auditLogger.log("self_approve.changed", "owner", agentId, "agent", if (allowed) "enabled" else "disabled")
                 reloadTick++
             }
         },
     )
 }
 
-private fun com.bubu.agentworkspace.data.local.entity.AgentEntity.toDomainAgent(): Agent =
-    Agent(
-        id = id,
-        name = name,
-        emailOrId = emailOrId,
-        provider = runCatching { Provider.valueOf(provider) }.getOrDefault(Provider.CUSTOM),
-        status = runCatching { AgentStatus.valueOf(status) }.getOrDefault(AgentStatus.OFFLINE),
-        avatarUri = avatarUri,
-        rolePrompt = rolePrompt,
-        proxyHost = proxyHost,
-        proxyPort = proxyPort,
-        proxyUsername = proxyUsername,
-        quotaLimit = quotaLimit,
-        quotaUsed = quotaUsed,
-        quotaResetsAtMillis = quotaResetsAtMillis,
-        lastSeenAtMillis = lastSeenAtMillis,
-    )
+private fun com.bubu.agentworkspace.data.local.entity.AgentEntity.toDomainAgent(
+    keepAliveEnabled: Boolean = false,
+    hasKey: Boolean = false,
+): Agent = Agent(
+    id = id,
+    name = name,
+    emailOrId = emailOrId,
+    provider = runCatching { Provider.valueOf(provider) }.getOrDefault(Provider.CUSTOM),
+    status = runCatching { AgentStatus.valueOf(status) }.getOrDefault(AgentStatus.OFFLINE),
+    avatarUri = avatarUri,
+    rolePrompt = rolePrompt,
+    proxyHost = proxyHost,
+    proxyPort = proxyPort,
+    proxyUsername = proxyUsername,
+    quotaLimit = quotaLimit,
+    quotaUsed = quotaUsed,
+    quotaResetsAtMillis = quotaResetsAtMillis,
+    lastSeenAtMillis = lastSeenAtMillis,
+    keepAliveEnabled = keepAliveEnabled,
+    modelName = modelName,
+    proxyUrl = proxyUrl,
+    isModerator = isModerator,
+    canSelfApprove = canSelfApprove,
+    webhookUrl = webhookUrl,
+    hasApiKey = hasKey,
+)
 
 @Composable
 private fun CreateChannelDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {

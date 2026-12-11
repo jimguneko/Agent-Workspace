@@ -1,5 +1,6 @@
 package com.bubu.agentworkspace.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -17,6 +19,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,18 +28,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.R
+import java.text.DateFormat
+import java.util.Date
 
 /**
- * Settings page (v1.2, Group C item 16) — the 5th bottom-nav tab.
- * Sections: Language, Mode, Room ID + PIN, Notebook, Network
- * (added with item 15), Skills (added with item 9), Briefing time,
- * App Lock shortcut, About.
- *
- * What is NOT here, honestly: Remote mode is not configured, the
- * Room ID + PIN join flow does not exist yet, and there is no VPN
- * tunnel (the Network section says so). Nothing is faked.
+ * Settings screen (audit v1.1 priority #4):
+ * - Language switcher (Bahasa Indonesia / English)
+ * - Workspace Mode (Solo vs Remote via Tailscale + Room ID + 4-digit PIN + /health check)
+ * - Network, per-agent Proxy summary, and VPN / Public IP verification
+ * - Morning Briefing schedule (HH:mm WIB + Run Now)
+ * - Sample workspace seed / reset + live Solo Audit Log stream
  */
 @Composable
 fun SettingsScreen(
@@ -47,15 +52,51 @@ fun SettingsScreen(
     onOpenSession: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val prefs by viewModel.prefs.collectAsState()
+    val proxyCount by viewModel.proxyAgentCount.collectAsState()
+    val auditLogs by viewModel.auditLogs.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
+    val networkReport by viewModel.networkReport.collectAsState()
     val state by viewModel.state.collectAsState()
 
-    LazyColumn(modifier.padding(16.dp)) {
+    // "system" follows the phone locale (Indonesian on Jimmy's phone).
+    val isId = state.language != "en"
+    var mode by remember(prefs.workspaceMode) { mutableStateOf(prefs.workspaceMode) }
+    var serverUrl by remember(prefs.remoteServerUrl) { mutableStateOf(prefs.remoteServerUrl) }
+    var roomId by remember(prefs.remoteRoomId) { mutableStateOf(prefs.remoteRoomId) }
+    var roomPin by remember { mutableStateOf("") }
+    var briefingEnabled by remember(prefs.briefingEnabled) { mutableStateOf(prefs.briefingEnabled) }
+    var briefingTime by remember(prefs.briefingTimeWib) { mutableStateOf(prefs.briefingTimeWib) }
+
+    LaunchedEffect(prefs) {
+        mode = prefs.workspaceMode
+        serverUrl = prefs.remoteServerUrl
+        roomId = prefs.remoteRoomId
+        briefingEnabled = prefs.briefingEnabled
+        briefingTime = prefs.briefingTimeWib
+    }
+
+    LazyColumn(
+        modifier = modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         item {
-            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
-            state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Spacer(Modifier.height(12.dp))
+            Text(
+                if (isId) "Setelan (Settings)" else "Settings",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            statusMessage?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            state.notice?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
 
+        // 1. Language (System / ID / EN)
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
@@ -69,30 +110,88 @@ fun SettingsScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
 
+        // 2. Solo / Remote Mode (Tailscale + Room ID + 4-digit PIN)
         item {
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(R.string.settings_mode), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.settings_mode_solo), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.settings_mode_remote_not_configured), style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isId) "Mode Workspace (Solo / Remote)" else "Workspace Mode",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = mode == "SOLO",
+                            onClick = { mode = "SOLO" },
+                            label = { Text("Solo Mode (Local Room)") },
+                        )
+                        FilterChip(
+                            selected = mode == "REMOTE",
+                            onClick = { mode = "REMOTE" },
+                            label = { Text("Remote (Tailscale)") },
+                        )
+                    }
+                    if (mode == "REMOTE") {
+                        OutlinedTextField(
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            label = { Text("FastAPI Server URL (Tailscale)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = roomId,
+                            onValueChange = { roomId = it },
+                            label = { Text("Room ID") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = roomPin,
+                            onValueChange = { if (it.length <= 4) roomPin = it },
+                            label = {
+                                Text(
+                                    if (viewModel.hasRemotePin()) "4-Digit Room PIN (tersimpan di Keystore)"
+                                    else "4-Digit Room PIN",
+                                )
+                            },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    viewModel.saveWorkspaceMode(mode, serverUrl, roomId, roomPin)
+                                    roomPin = ""
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(if (isId) "Simpan Remote" else "Save Remote")
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.testRemoteConnection(serverUrl) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Test /health")
+                            }
+                        }
+                    } else {
+                        Text(
+                            if (isId) "Solo Mode menyimpan seluruh data di perangkat (SQLite/Room) dan API key di Android Keystore."
+                            else "Solo Mode keeps all data locally in Room and API keys in Android Keystore.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(onClick = { viewModel.saveWorkspaceMode("SOLO", serverUrl, roomId, "") }) {
+                            Text(if (isId) "Aktifkan Solo Mode" else "Use Solo Mode")
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
 
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(R.string.settings_room), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.settings_room_not_set_up), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-
+        // 2b. Notebook (v1.2) — AI-append default + open the Notebook screen
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
@@ -107,7 +206,6 @@ fun SettingsScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
 
         if (onOpenSkills != null) {
@@ -121,7 +219,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
         }
 
@@ -136,10 +233,70 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
         }
 
+        // 3. Proxy, VPN & IP Check
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (isId) "Jaringan, Proxy & Cek VPN/IP" else "Network, Proxy & VPN/IP Check",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        if (isId) "Agen dengan proxy kustom: $proxyCount akun (atur proxy per akun lewat Dashboard → Edit / Key)."
+                        else "Agents with custom proxy: $proxyCount (configure per-account proxy in Dashboard → Edit / Key).",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    networkReport?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    OutlinedButton(onClick = { viewModel.checkVpnAndPublicIp(context) }) {
+                        Text(if (isId) "Cek Status VPN & IP Publik" else "Check VPN & Public IP")
+                    }
+                }
+            }
+        }
+
+        // 4. Morning Briefing Schedule (WIB)
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Morning Briefing (WIB)", style = MaterialTheme.typography.titleMedium)
+                        Switch(checked = briefingEnabled, onCheckedChange = { briefingEnabled = it })
+                    }
+                    OutlinedTextField(
+                        value = briefingTime,
+                        onValueChange = { briefingTime = it },
+                        label = { Text("Jam Briefing (HH:mm WIB)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { viewModel.saveBriefingSchedule(context, briefingEnabled, briefingTime) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (isId) "Simpan Jadwal" else "Save Schedule")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.runBriefingNow(context) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (isId) "Kirim Sekarang" else "Post Now")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4b. Per-room briefing times (v1.2)
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
@@ -150,13 +307,57 @@ fun SettingsScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
         }
         items(state.briefingRows, key = { it.roomId }) { row ->
             BriefingRowCard(row, onSave = { enabled, time -> viewModel.setBriefing(row.roomId, enabled, time) })
         }
-        item { Spacer(Modifier.height(12.dp)) }
 
+        // 5. Seed / Reset Workspace Data
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isId) "Data Contoh Workspace" else "Sample Workspace Data",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { viewModel.reseedSampleData() },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (isId) "Muat Data Contoh" else "Load Sample Data")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.clearAllAgents() },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (isId) "Kosongkan Agen" else "Clear Agents")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Solo Audit Log Stream
+        item {
+            Text(
+                if (isId) "Audit Log Terbaru (${auditLogs.size})" else "Recent Audit Log (${auditLogs.size})",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        items(auditLogs, key = { it.id }) { log ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp)) {
+                    Text(
+                        "${log.action} • ${log.actorId} • ${DateFormat.getTimeInstance().format(Date(log.createdAtMillis))}",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Text(log.detail, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        // 7. App Lock shortcut (v1.2) — the toggle itself lives on Session
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
@@ -167,9 +368,9 @@ fun SettingsScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
 
+        // 8. About (v1.2)
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {

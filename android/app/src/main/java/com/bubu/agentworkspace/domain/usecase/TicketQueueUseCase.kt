@@ -6,6 +6,7 @@ import com.bubu.agentworkspace.domain.model.JobStatus
 import com.bubu.agentworkspace.domain.model.Ticket
 import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.model.canApprove
+import javax.inject.Inject
 
 /**
  * Ticket queue + approval logic, Solo side (docs/04 §2).
@@ -22,7 +23,7 @@ import com.bubu.agentworkspace.domain.model.canApprove
  *    ticket goes to BLOCKED (caller performs the transition + audit +
  *    WebSocket ticket.blocked; this function only computes the outcome).
  */
-class TicketQueueUseCase {
+class TicketQueueUseCase @Inject constructor() {
 
     sealed interface QueueResult {
         data class Queued(val ticket: Ticket, val job: JobQueueItem) : QueueResult

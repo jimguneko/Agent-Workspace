@@ -1,32 +1,4 @@
-"""FastAPI entrypoint — Agent Workspace backend (Remote Mode).
-
-Wiring completed (docs/09-apk-autopilot-notes.md):
-- Office router registered via ``register_office_routers(app)``.
-- Async session factory (``DATABASE_URL`` env; SQLite file by default
-  for local dev, Postgres in production) wired into the Office router.
-- Legacy sync routers (broadcasts / monitor / heartbeat) get a sync
-  session via dependency overrides — their ``get_db`` placeholders
-  are never called when the app runs through this entrypoint.
-- Token verifier wired: ``aw_...`` agent tokens are checked against
-  the ``agent_tokens`` table (Argon2 hash, revoked tokens rejected);
-  human tokens come from the ``AW_HUMAN_TOKENS`` env var (JSON:
-  ``{"<token>": {"id": "<uuid>", "role": "ADMIN"}}``). If neither
-  matches, the caller gets 401 — default-deny, fail-closed.
-- Event emitter: logs events for now. A WebSocket hub (``app/ws``)
-  is the follow-up; events are never dropped silently, they are logged.
-- FIFO queue worker: started once in the lifespan. Its ``run_job``
-  is the fail-closed placeholder (returns ``"no_adapter"``) until
-  the real per-agent adapter dispatch is plugged in — a queued job
-  retries, then blocks its ticket, exactly like the backend
-  ``_deliver_placeholder`` for broadcasts.
-
-What is still NOT here (do not mistake this for a finished auth
-service): token *issuance* — Room PIN login with Argon2 + lockout
-(5 failures / 15 min) — lives in the auth service, not in this file.
-``AW_HUMAN_TOKENS`` is an MVP/dev seam: set it in server env only,
-never in the repo, and replace it with the real auth service before
-production use. No token value is ever logged.
-"""
+"""FastAPI entrypoint — Agent Workspace backend (Remote Mode)."""
 from __future__ import annotations
 
 import asyncio
@@ -36,9 +8,10 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import FastAPI
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import broadcasts, collaboration, heartbeat, monitor, office, polls
@@ -49,8 +22,10 @@ from app.models.base import Base
 # Import every model module so Base.metadata holds all tables before
 # create_all runs in the lifespan (core.py: users/agents/rooms).
 from app.models import broadcast, collaboration as collaboration_models, core, office as office_models, polls as polls_models, usage  # noqa: F401
-from app.models.office import AgentToken
+from app.models.core import Agent
+from app.models.office import AgentToken, Message, Ticket
 from app.services import queue_worker
+from app.ws import hub as ws_hub
 
 log = logging.getLogger("agent_workspace.main")
 
@@ -69,10 +44,9 @@ def _sync_database_url(async_url: str) -> str:
     return async_url
 
 
-# --- Engines / session factories -------------------------------------------
 _async_engine = create_async_engine(DATABASE_URL, future=True)
 _async_session_factory = async_sessionmaker(_async_engine, expire_on_commit=False)
-_sync_engine = None  # created lazily; sync routers only
+_sync_engine = None
 
 
 def _sync_session_factory() -> Session:
@@ -92,7 +66,6 @@ def _sync_db():
         db.close()
 
 
-# --- Token verification -----------------------------------------------------
 def _human_tokens() -> dict:
     raw = os.environ.get(HUMAN_TOKENS_ENV, "")
     if not raw:
@@ -108,7 +81,6 @@ def _human_tokens() -> dict:
 async def verify_bearer_token(token: str) -> dict | None:
     """Return a user dict, or None (401). Never logs the token value."""
     if token.startswith("aw_"):
-        # Agent token: Argon2 hash check against the DB, revoked rejected.
         try:
             async with _async_session_factory() as session:
                 rows = await session.execute(
@@ -130,24 +102,114 @@ async def verify_bearer_token(token: str) -> dict | None:
 
 
 async def _emit_event(event: str, payload: dict) -> None:
-    # WebSocket hub follow-up (app/ws): log for now, never drop silently.
     log.info("event %s %s", event, {k: v for k, v in payload.items() if k != "token"})
+    await ws_hub.hub.emit(event, payload)
 
 
-async def _run_job_placeholder(ticket_id: str) -> str | None:
-    """Fail-closed: no per-agent adapter dispatch plugged in yet."""
-    return "no_adapter"
+async def _dispatch_llm(provider: str, prompt: str) -> tuple[str | None, str | None]:
+    """Server-side LLM call using environment keys (Remote Mode). Returns (reply, error)."""
+    prov = (provider or "OPENAI").upper()
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            if prov in ("OPENAI", "DEEPSEEK", "CUSTOM"):
+                env_key = "DEEPSEEK_API_KEY" if prov == "DEEPSEEK" else "OPENAI_API_KEY"
+                api_key = os.environ.get(env_key, "").strip()
+                if not api_key:
+                    return None, "no_adapter"
+                base_url = (
+                    "https://api.deepseek.com/v1"
+                    if prov == "DEEPSEEK"
+                    else os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+                )
+                model = "deepseek-chat" if prov == "DEEPSEEK" else "gpt-4o-mini"
+                resp = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 1024},
+                )
+                if resp.status_code >= 300:
+                    return None, f"http_{resp.status_code}"
+                content = resp.json().get("choices", [{}])[0].get("message", {}).get("content", "")
+                return content.strip() or "(Empty response)", None
+
+            if prov == "ANTHROPIC":
+                api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+                if not api_key:
+                    return None, "no_adapter"
+                resp = await client.post(
+                    "https://api.anthropic.com/v1/messages",
+                    headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+                    json={"model": "claude-3-5-haiku-latest", "max_tokens": 1024, "messages": [{"role": "user", "content": prompt}]},
+                )
+                if resp.status_code >= 300:
+                    return None, f"http_{resp.status_code}"
+                blocks = resp.json().get("content", [])
+                text = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+                return text or "(Empty response)", None
+
+            if prov == "GEMINI":
+                api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+                if not api_key:
+                    return None, "no_adapter"
+                resp = await client.post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+                    headers={"x-goog-api-key": api_key},
+                    json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]},
+                )
+                if resp.status_code >= 300:
+                    return None, f"http_{resp.status_code}"
+                parts = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                text = "\n".join(p.get("text", "") for p in parts).strip()
+                return text or "(Empty response)", None
+    except httpx.TimeoutException:
+        return None, "timeout"
+    except Exception:
+        return None, "adapter_error"
+    return None, "no_adapter"
+
+
+async def _run_job(ticket_id: str) -> str | None:
+    """Execute a queued ticket via its assigned agent's provider env key (fail-closed)."""
+    try:
+        async with _async_session_factory() as session:
+            ticket = await session.get(Ticket, ticket_id)
+            if ticket is None:
+                return "ticket_not_found"
+            provider = "OPENAI"
+            agent_name = "Agent"
+            if ticket.assignee_id:
+                agent = await session.get(Agent, ticket.assignee_id)
+                if agent is not None:
+                    provider = agent.provider
+                    agent_name = agent.name
+            prompt = f"Task: {ticket.title}\nDetails: {ticket.description}"
+            reply, err = await _dispatch_llm(provider, prompt)
+            if err is not None:
+                return err
+            if ticket.assignee_id:
+                session.add(
+                    Message(
+                        room_id=ticket.room_id,
+                        sender_id=ticket.assignee_id,
+                        sender_name=agent_name,
+                        sender_type="agent",
+                        body=f"[{ticket.title}]\n{reply}",
+                    )
+                )
+                await session.commit()
+            return None
+    except Exception:
+        return "no_adapter"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Dev convenience only: create tables for the local SQLite file.
-    # Postgres deploys use the SQL migrations in database/ (Alembic).
-    if DATABASE_URL.startswith("sqlite"):
+    auto_create = DATABASE_URL.startswith("sqlite") or os.environ.get("AW_AUTO_CREATE_TABLES", "0") == "1"
+    if auto_create:
         async with _async_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
     worker_task = asyncio.create_task(
-        queue_worker.run_worker(_async_session_factory, _run_job_placeholder, _emit_event)
+        queue_worker.run_worker(_async_session_factory, _run_job, _emit_event)
     )
     try:
         yield
@@ -160,15 +222,15 @@ async def lifespan(app: FastAPI):
         await _async_engine.dispose()
 
 
-app = FastAPI(title="Agent Workspace", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Agent Workspace", version="1.1.0", lifespan=lifespan)
 app.include_router(broadcasts.router)
 app.include_router(monitor.router)
 app.include_router(heartbeat.router)
 app.include_router(collaboration.router)
 app.include_router(polls.router)
+app.include_router(ws_hub.router)
 office.register_office_routers(app)
 
-# Wire the Office router seams.
 set_session_factory(_async_session_factory)
 set_agent_token_verifier(verify_bearer_token)
 set_event_emitter(_emit_event)
@@ -177,8 +239,8 @@ collaboration.set_session_factory(_async_session_factory)
 # Polls router seam (v1.2, Group B item 11): same session factory.
 polls.set_session_factory(_async_session_factory)
 security.set_token_verifier(verify_bearer_token)
+ws_hub.set_ws_token_verifier(verify_bearer_token)
 
-# Wire the legacy sync routers' get_db placeholders to the sync session.
 app.dependency_overrides[broadcasts.get_db] = _sync_db
 app.dependency_overrides[monitor.get_db] = _sync_db
 app.dependency_overrides[heartbeat.get_db] = _sync_db

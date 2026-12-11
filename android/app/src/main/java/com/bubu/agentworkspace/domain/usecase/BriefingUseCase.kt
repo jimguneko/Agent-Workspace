@@ -5,13 +5,14 @@ import com.bubu.agentworkspace.domain.model.BriefingData
 import com.bubu.agentworkspace.domain.model.Ticket
 import com.bubu.agentworkspace.domain.model.TicketState
 import java.util.concurrent.TimeUnit
+import javax.inject.Inject
 
 /**
  * Morning Briefing, Solo side (docs/04 §3). Deterministic summary only —
  * counts come from Room; nothing is invented and no LLM is called.
  * The briefing is posted as a system message by the caller.
  */
-class BriefingUseCase {
+class BriefingUseCase @Inject constructor() {
 
     data class Inputs(
         val roomId: String,

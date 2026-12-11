@@ -1,6 +1,8 @@
 package com.bubu.agentworkspace.ui.office
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -18,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,11 +33,6 @@ import com.bubu.agentworkspace.domain.model.ChatMessage
 import com.bubu.agentworkspace.domain.model.ComposerAttachment
 import com.bubu.agentworkspace.domain.model.MentionTarget
 
-/**
- * Chat bubbles with inline quoted replies + @mention chips (docs/04 §1.2–1.3).
- * The quoted bubble shows author + truncated text; tapping it calls
- * [onJumpToQuoted] with the quoted message id.
- */
 @Composable
 fun ChatMessageList(
     messages: List<ChatMessage>,
@@ -56,13 +55,14 @@ fun ChatBubble(
     onJumpToQuoted: (String) -> Unit,
     onAck: (String) -> Unit,
 ) {
+    val containerColor = when (message.senderType) {
+        "system" -> MaterialTheme.colorScheme.surfaceVariant
+        "agent" -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surface
+    }
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (message.senderType == "system")
-                MaterialTheme.colorScheme.surfaceVariant
-            else MaterialTheme.colorScheme.surface,
-        ),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
         Column(Modifier.padding(10.dp)) {
             Text("${message.senderName} • ${message.senderType}", style = MaterialTheme.typography.labelMedium)
@@ -73,7 +73,7 @@ fun ChatBubble(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Column(Modifier.padding(8.dp)) {
-                        Text(quoted.authorName, style = MaterialTheme.typography.labelSmall)
+                        Text("↩ ${quoted.authorName}", style = MaterialTheme.typography.labelSmall)
                         Text(quoted.text.take(200), style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -81,7 +81,10 @@ fun ChatBubble(
             Spacer(Modifier.height(4.dp))
             Text(message.body)
             if (message.mentions.isNotEmpty()) {
-                Row(Modifier.padding(top = 6.dp)) {
+                Row(
+                    modifier = Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     message.mentions.forEach { mention ->
                         MentionChip(mention)
                     }
@@ -93,7 +96,7 @@ fun ChatBubble(
                         when (attachment.kind) {
                             AttachmentKind.FILE -> "📎 ${attachment.displayName?.takeIf { it.isNotBlank() } ?: "file"}"
                             AttachmentKind.TICKET -> "🎫 Ticket: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: attachment.ref}"
-                            AttachmentKind.TASK -> "✅ Task: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: "Task"}"
+                            AttachmentKind.TASK -> "✅ Task created: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: "Task"}"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 4.dp),
@@ -102,34 +105,23 @@ fun ChatBubble(
             }
             Row {
                 TextButton(onClick = { onReply(message.id) }) { Text("Reply") }
-                TextButton(onClick = { onAck(message.id) }) { Text("Ack") }
+                val ackLabel = if (message.acknowledgedBy.isEmpty()) "Ack" else "Ack (${message.acknowledgedBy.size})"
+                TextButton(onClick = { onAck(message.id) }) { Text(ackLabel) }
             }
         }
     }
 }
 
-/** Dynamic @mention chip: @name(role) — role from the agent's role prompt. */
 @Composable
 fun MentionChip(mention: MentionTarget) {
     AssistChip(
         onClick = {},
         label = {
-            Text("@" + mention.displayName + (mention.role?.let { " ($it)" } ?: ""))
+            Text("@" + mention.displayName + (mention.role?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""))
         },
     )
 }
 
-/**
- * Sticky composer (docs/04 §1.4): text input + Send + attachment actions.
- * File = generic file (max 20 MB, enforced in the ViewModel), Ticket =
- * attach an existing ticket, + Task = create a ticket from the draft.
- * Attachments are passed by reference only — never base64 inline.
- *
- * v1.1 (docs/11): [pendingAttachment] is a file/ticket picked outside
- * the composer (SAF file picker / ticket picker); it is consumed once
- * via [onPendingAttachmentConsumed]. + Task is disabled while the
- * message text is blank — v1 added an empty "Attached:" row for it.
- */
 @Composable
 fun StickyComposer(
     replyingTo: String?,
@@ -137,6 +129,7 @@ fun StickyComposer(
     onSend: (String, List<ComposerAttachment>) -> Unit,
     onAttachFile: () -> Unit,
     onAttachTicket: () -> Unit,
+    quickMentions: List<String> = listOf("@ai", "@all"),
     pendingAttachment: ComposerAttachment? = null,
     onPendingAttachmentConsumed: () -> Unit = {},
     /** Smart Switch (v1.2 item 6): null = no button (callers that do not have agents). */
@@ -148,7 +141,7 @@ fun StickyComposer(
 ) {
     var text by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf(emptyList<ComposerAttachment>()) }
-    androidx.compose.runtime.LaunchedEffect(pendingAttachment) {
+    LaunchedEffect(pendingAttachment) {
         pendingAttachment?.let {
             if (it !in attachments) attachments = attachments + it
             onPendingAttachmentConsumed()
@@ -164,7 +157,7 @@ fun StickyComposer(
     Column(modifier.fillMaxWidth().padding(8.dp)) {
         if (replyingTo != null) {
             Row {
-                Text("Replying…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text("Replying to message…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onCancelReply) { Text("Cancel") }
             }
         }
@@ -173,14 +166,31 @@ fun StickyComposer(
                 Text(
                     "Attached: ${attachment.displayName?.takeIf { it.isNotBlank() } ?: attachment.kind.name}",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
+            }
+        }
+        if (quickMentions.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                quickMentions.forEach { token ->
+                    AssistChip(
+                        onClick = {
+                            val prefix = if (text.isBlank() || text.endsWith(" ")) text else "$text "
+                            text = "$prefix$token "
+                        },
+                        label = { Text(token) },
+                    )
+                }
             }
         }
         Row {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("Message…  @name, @ai, @all") },
+                placeholder = { Text("Message… @ai, @NamaAgen, @all") },
                 modifier = Modifier.weight(1f),
             )
             Button(
@@ -189,6 +199,7 @@ fun StickyComposer(
                     text = ""
                     attachments = emptyList()
                 },
+                enabled = text.isNotBlank() || attachments.isNotEmpty(),
                 modifier = Modifier.padding(start = 8.dp),
             ) { Text("Send") }
         }
