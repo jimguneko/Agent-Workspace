@@ -27,6 +27,7 @@ import com.bubu.agentworkspace.data.local.dao.UserDao
 import com.bubu.agentworkspace.domain.usecase.BroadcastUseCase
 import com.bubu.agentworkspace.domain.usecase.KeepAliveUseCase
 import com.bubu.agentworkspace.domain.usecase.MonitorUseCase
+import com.bubu.agentworkspace.security.ApiKeyStore
 import com.bubu.agentworkspace.service.JobRunner
 import dagger.Module
 import dagger.Provides
@@ -43,6 +44,16 @@ private val Context.appSettingsDataStore: DataStore<Preferences> by preferencesD
 @Singleton
 class AdapterRegistry {
     val adapters: MutableMap<String, AgentAdapter> = mutableMapOf()
+
+    /** Register (or replace) the adapter for one agent. */
+    fun register(adapter: AgentAdapter) {
+        adapters[adapter.agentId] = adapter
+    }
+
+    /** Remove the adapter for one agent. No-op when absent. */
+    fun unregister(agentId: String) {
+        adapters.remove(agentId)
+    }
 }
 
 @Module
@@ -109,6 +120,12 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAdapterRegistry(): AdapterRegistry = AdapterRegistry()
+
+    /** API keys live in the Android Keystore (AES/GCM), never in Room. */
+    @Provides
+    @Singleton
+    fun provideApiKeyStore(@ApplicationContext context: Context): ApiKeyStore =
+        ApiKeyStore(context)
 
     @Provides
     @Singleton
