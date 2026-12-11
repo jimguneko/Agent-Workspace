@@ -117,7 +117,10 @@ import com.bubu.agentworkspace.ui.settings.SettingsScreen
 import com.bubu.agentworkspace.ui.settings.SettingsViewModel
 import com.bubu.agentworkspace.ui.settings.SkillsScreen
 import com.bubu.agentworkspace.ui.settings.SkillsViewModel
+import com.bubu.agentworkspace.ai.webview.WebViewSessionManager
+import com.bubu.agentworkspace.domain.model.WebSessionStatus
 import com.bubu.agentworkspace.ui.wallpaper.WallpaperBackground
+import com.bubu.agentworkspace.ui.webview.WebLoginDialog
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
@@ -128,7 +131,7 @@ import kotlinx.coroutines.launch
 /**
  * Single-activity app shell. Bottom navigation:
  * Dashboard (agents), Office (rooms / chat / tasks), Monitor (usage),
- * Session (app lock + keep-alive), and Settings (ID/EN, Solo/Remote,
+ * Session (app lock + keep-alive), and Settings (ID/EN, Solo/Remote/Custom,
  * Proxy/VPN check, Morning Briefing, Seed data, Audit Log).
  */
 @AndroidEntryPoint
@@ -146,6 +149,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var adapterRegistry: AdapterRegistry
     @Inject lateinit var adapterFactory: AdapterFactory
     @Inject lateinit var apiKeyStore: ApiKeyStore
+    @Inject lateinit var webViewSessionManager: WebViewSessionManager
     @Inject lateinit var seedDataInitializer: SeedDataInitializer
     @Inject lateinit var dataStore: DataStore<Preferences>
 
@@ -182,17 +186,13 @@ class MainActivity : FragmentActivity() {
             adapterRegistry = adapterRegistry,
             adapterFactory = adapterFactory,
             apiKeyStore = apiKeyStore,
+            webViewSessionManager = webViewSessionManager,
             seedDataInitializer = seedDataInitializer,
             workingTracker = workingTracker,
             auditLogger = auditLogger,
             dataStore = dataStore,
         )
         setContent {
-            // v1.2.1 readability (Master's phones 360-430dp + tablets):
-            // bodySmall was the de-facto body text at 12sp in 100+ places,
-            // labels went down to 11sp. Bump the small styles so nothing
-            // important renders below 12sp and body text is 14-15sp.
-            // All sizes stay in sp, so system font scaling still applies.
             MaterialTheme(
                 typography = Typography(
                     bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
@@ -202,13 +202,9 @@ class MainActivity : FragmentActivity() {
                     labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
                 ),
             ) {
-                // Language (v1.2 Group C item 16): apply the stored
-                // preference on every start and whenever it changes.
                 val language by LanguageSettings.languageFlow(dataStore)
                     .collectAsState(initial = LanguageSettings.INDONESIAN)
                 LaunchedEffect(language) { LanguageSettings.apply(language) }
-                // v1.2.2: wallpaper samar di belakang SEMUA layar
-                // (App Lock + 5 tab), pilihan + opacity di Settings.
                 WallpaperBackground(dataStore) {
                     AppLockGate(
                         appLock = appLock,
@@ -247,6 +243,7 @@ private class MainDeps(
     val adapterRegistry: AdapterRegistry,
     val adapterFactory: AdapterFactory,
     val apiKeyStore: ApiKeyStore,
+    val webViewSessionManager: WebViewSessionManager,
     val seedDataInitializer: SeedDataInitializer,
     val workingTracker: WorkingTracker,
     val auditLogger: AuditLogger,
@@ -688,8 +685,9 @@ private fun SessionTab(
                 val name = deps.agentDao.byId(agentId)?.name ?: agentId.take(8)
                 deps.adapterRegistry.unregister(agentId)
                 deps.apiKeyStore.deleteApiKey(agentId)
+                deps.webViewSessionManager.clearAccountSession(agentId, removeMetadata = false)
                 deps.agentDao.updateStatus(agentId, AgentStatus.OFFLINE.name)
-                deps.auditLogger.log("agent.logout", "owner", agentId, "agent", "Sesi & API key $name dihapus dari Keystore")
+                deps.auditLogger.log("agent.logout", "owner", agentId, "agent", "Sesi, cookie WebView & API key $name dihapus")
                 onShowSnackbar(AppLanguage.t("Sesi $name di-logout", "Session for $name logged out"))
             }
         },
@@ -720,8 +718,10 @@ private fun AgentDetailTab(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var reloadTick by remember { mutableStateOf(0) }
-    // Custom avatar picker (v1.2 item 17): image → app-private
-    // files/avatars/<agentId>.jpg, path stored in agents.avatarUri.
+    var showWebLogin by remember { mutableStateOf(false) }
+    var currentAgentName by remember { mutableStateOf("Agent") }
+    var currentWebUrl by remember { mutableStateOf(Provider.MUSE_WEB.defaultEndpoint()) }
+
     val pickAvatarLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
@@ -744,25 +744,30 @@ private fun AgentDetailTab(
     }
     val workingIds by deps.workingTracker.working.collectAsState()
     val waitingIds by deps.workingTracker.waiting.collectAsState()
+    val webSessions by deps.webViewSessionManager.sessions.collectAsState()
     val workspaceMode by remember(deps.dataStore) {
         deps.dataStore.data.map { it[SettingsViewModel.KEY_MODE] ?: "SOLO" }
     }.collectAsState(initial = "SOLO")
 
-    LaunchedEffect(agentId, reloadTick) {
+    LaunchedEffect(agentId, reloadTick, webSessions) {
         val entity = deps.agentDao.byId(agentId)
         if (entity == null) {
             vm.loadError(AppLanguage.t("Agen tidak ditemukan", "Agent not found"))
         } else {
-            val agent = entity.toDomainAgent(hasKey = deps.apiKeyStore.hasApiKey(agentId))
+            currentAgentName = entity.name
+            currentWebUrl = deps.webViewSessionManager.normalizeUrl(entity.webhookUrl)
+            val webSession = webSessions[agentId] ?: deps.webViewSessionManager.sessionFor(agentId, entity.webhookUrl)
+            val agent = entity.toDomainAgent(
+                hasKey = deps.apiKeyStore.hasApiKey(agentId),
+                webStatus = webSession.effectiveStatus,
+                webPaused = webSession.isPaused,
+            )
             val tickets = deps.ticketDao.forAssignee(agentId)
             val byState = tickets.groupingBy {
                 runCatching { TicketState.valueOf(it.state) }.getOrDefault(TicketState.OPEN)
             }.eachCount()
             val usageToday = deps.monitorUseCase.usageFor(agentId, UsageRange.TODAY)
             val usage7d = deps.monitorUseCase.usageFor(agentId, UsageRange.LAST_7_DAYS)
-            // Assigned channels (v1.2 item 4), honestly sourced — Solo has
-            // no RoomMember DAO, so: rooms the agent co-manages + rooms of
-            // tickets assigned to the agent. No membership is invented.
             val allRooms = deps.roomDao.allRoomsOnce()
             val coManaged = allRooms.filter { it.coManagerAgentId == agentId }
             val ticketRooms = tickets.map { it.roomId }.distinct()
@@ -777,16 +782,16 @@ private fun AgentDetailTab(
                     coManagerAgentId = room.coManagerAgentId,
                 )
             }
-            // Recent activity (v1.2 item 4): real Solo audit log, last 10.
             val dateFormat = java.text.DateFormat.getDateTimeInstance()
             val recentActivity = deps.auditLogDao.recentFor(agentId, 10).map { row ->
                 val whenText = dateFormat.format(java.util.Date(row.createdAtMillis))
                 "${row.action} — ${row.detail.ifBlank { row.targetType }} — $whenText"
             }
+            val webOnline = agent.provider.isWebBased && webSession.effectiveStatus == WebSessionStatus.LOGGED_IN
             vm.load(
                 AgentDetail(
                     agent = agent,
-                    isOnline = vm.isOnline(agent.lastSeenAtMillis) || agent.hasApiKey,
+                    isOnline = vm.isOnline(agent.lastSeenAtMillis) || agent.hasApiKey || webOnline,
                     assignedChannels = assignedChannels,
                     ticketsByState = byState,
                     ticketsCompleted = byState[TicketState.DONE] ?: 0,
@@ -797,7 +802,7 @@ private fun AgentDetailTab(
                     usageToday = AgentUsageSummary(usageToday.messagesSent, usageToday.messagesReceived, usageToday.tokensIn, usageToday.tokensOut, usageToday.apiCalls, usageToday.errors),
                     usage7d = AgentUsageSummary(usage7d.messagesSent, usage7d.messagesReceived, usage7d.tokensIn, usage7d.tokensOut, usage7d.apiCalls, usage7d.errors),
                     recentActivity = recentActivity,
-                    hasServerToken = false, // Solo agents have no server token
+                    hasServerToken = false,
                     webhookUrl = entity.webhookUrl,
                     canSelfApprove = entity.canSelfApprove,
                 ),
@@ -807,12 +812,11 @@ private fun AgentDetailTab(
     AgentDetailScreen(
         viewModel = vm,
         isIndonesian = isIndonesian,
-        isRemoteMode = workspaceMode == "REMOTE",
+        isRemoteMode = workspaceMode == "REMOTE" || workspaceMode == "CUSTOM",
         onIssueToken = { onTokenUnavailable() },
         onRevokeToken = { onTokenUnavailable() },
         isWorking = workingIds.contains(agentId),
         isWaiting = waitingIds.containsKey(agentId),
-        // Self-approve toggle (v1.2 item 2): Solo owner only, audited.
         onToggleSelfApprove = { allowed ->
             scope.launch {
                 deps.agentDao.updateCanSelfApprove(agentId, allowed)
@@ -820,7 +824,6 @@ private fun AgentDetailTab(
                 reloadTick++
             }
         },
-        // Role prompt editor (v1.2 item 9): persisted via Room, audited.
         onSaveRolePrompt = { text ->
             scope.launch {
                 deps.agentDao.updateRolePrompt(agentId, text)
@@ -828,7 +831,6 @@ private fun AgentDetailTab(
                 reloadTick++
             }
         },
-        // Custom avatar (v1.2 item 17): pick from storage, remove restores initials.
         onPickAvatar = { pickAvatarLauncher.launch("image/*") },
         onRemoveAvatar = {
             scope.launch {
@@ -838,12 +840,59 @@ private fun AgentDetailTab(
                 reloadTick++
             }
         },
+        onOpenWebLogin = { showWebLogin = true },
+        onToggleWebPause = {
+            scope.launch {
+                val nextPaused = !deps.webViewSessionManager.isPaused(agentId)
+                deps.webViewSessionManager.setPaused(agentId, nextPaused)
+                deps.auditLogger.log(
+                    if (nextPaused) "agent.web_paused" else "agent.web_resumed",
+                    "owner",
+                    agentId,
+                    "agent",
+                    "",
+                )
+                reloadTick++
+            }
+        },
+        webProfileLabel = if (deps.webViewSessionManager.isMultiProfileSupported()) {
+            if (isIndonesian) "Profil Chromium Terisolasi: ${deps.webViewSessionManager.profileNameFor(agentId)}"
+            else "Isolated Chromium Profile: ${deps.webViewSessionManager.profileNameFor(agentId)}"
+        } else {
+            if (isIndonesian) "Vault Cookie Keystore Terisolasi per Akun"
+            else "Isolated Keystore Per-Account Cookie Vault"
+        },
     )
+
+    if (showWebLogin) {
+        WebLoginDialog(
+            agentId = agentId,
+            agentName = currentAgentName,
+            initialUrl = currentWebUrl,
+            sessionManager = deps.webViewSessionManager,
+            isIndonesian = isIndonesian,
+            onLoginSaved = { loadedUrl ->
+                scope.launch {
+                    deps.webViewSessionManager.completeInteractiveLogin(agentId, currentWebUrl, loadedUrl)
+                    val now = System.currentTimeMillis()
+                    deps.agentDao.updateStatus(agentId, AgentStatus.IDLE.name)
+                    deps.agentDao.updateLastSeen(agentId, now)
+                    deps.agentDao.byId(agentId)?.let { deps.adapterFactory.registerForEntity(it) }
+                    deps.auditLogger.log("agent.web_login", "owner", agentId, "agent", "Sesi WebView disimpan")
+                    showWebLogin = false
+                    reloadTick++
+                }
+            },
+            onDismiss = { showWebLogin = false },
+        )
+    }
 }
 
 private fun com.bubu.agentworkspace.data.local.entity.AgentEntity.toDomainAgent(
     keepAliveEnabled: Boolean = false,
     hasKey: Boolean = false,
+    webStatus: WebSessionStatus = WebSessionStatus.LOGIN_REQUIRED,
+    webPaused: Boolean = false,
 ): Agent = Agent(
     id = id,
     name = name,
@@ -866,6 +915,8 @@ private fun com.bubu.agentworkspace.data.local.entity.AgentEntity.toDomainAgent(
     canSelfApprove = canSelfApprove,
     webhookUrl = webhookUrl,
     hasApiKey = hasKey,
+    webSessionStatus = webStatus,
+    isWebPaused = webPaused,
 )
 
 @Composable

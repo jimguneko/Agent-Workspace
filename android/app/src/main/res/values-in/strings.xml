@@ -33,5 +33,5 @@
     <string name="settings_app_lock_blurb">Sakelar Kunci Aplikasi ada di layar Session — tidak diduplikasi di sini.</string>
     <string name="settings_open_session">Buka Session</string>
     <string name="settings_about">Tentang</string>
-    <string name="settings_about_version">Agent Workspace v1.2.3</string>
+    <string name="settings_about_version">Agent Workspace v1.4.0</string>
 </resources>

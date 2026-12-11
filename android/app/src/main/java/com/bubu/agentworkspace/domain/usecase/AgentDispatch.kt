@@ -1,24 +1,21 @@
 package com.bubu.agentworkspace.domain.usecase
 
+import com.bubu.agentworkspace.ai.adapter.AgentAdapter
 import com.bubu.agentworkspace.data.local.dao.SkillDao
 import com.bubu.agentworkspace.di.AdapterRegistry
 import kotlinx.coroutines.flow.first
 
 /**
- * Shared per-agent dispatch (v1.2, Group A items 5 + 8).
+ * Shared per-agent dispatch (v1.2, Group A items 5 + 8; v1.4 lazy restore fix).
  *
  * One place for "send this prompt to this agent's adapter":
+ *   - lazily reconstructs the adapter via [ensureAdapter] when [registry] is cold
  *   - no adapter registered -> [Result.NoAdapter] (the caller must
  *     show "no_adapter — agent has no working adapter", never pretend
  *     delivery happened)
  *   - adapter present -> knowledge-injected prompt, Working badge held
  *     for the whole call, reply text returned on success
  *   - failure -> short error code only, never the body/key
- *
- * Usage is recorded by the adapter itself (counts only).
- *
- * Provided as a @Singleton by AppModule (no @Inject constructor here
- * on purpose — the provider is the single binding).
  */
 class AgentDispatch(
     private val registry: AdapterRegistry,
@@ -26,6 +23,8 @@ class AgentDispatch(
     private val workingTracker: WorkingTracker,
     /** v1.2 item 9: the agent's assigned skill templates are injected into its prompts. */
     private val skillDao: SkillDao? = null,
+    /** v1.4 fix: lazily restores Keystore / WebView adapters when registry is not warm yet. */
+    private val ensureAdapter: (suspend (String) -> AgentAdapter?)? = null,
 ) {
     sealed interface Result {
         data class Delivered(val text: String?, val injectedEntryIds: List<String>) : Result
@@ -39,7 +38,9 @@ class AgentDispatch(
         rolePrompt: String,
         userMessage: String,
     ): Result {
-        val adapter = registry.adapters[agentId] ?: return Result.NoAdapter()
+        val adapter = registry.adapters[agentId]
+            ?: ensureAdapter?.invoke(agentId)
+            ?: return Result.NoAdapter()
         return workingTracker.track(agentId) {
             // Assigned skills (v1.2 item 9): prompt templates only; a DAO
             // failure must never block the dispatch itself.
@@ -50,7 +51,7 @@ class AgentDispatch(
             try {
                 val result = adapter.sendMessage(prompt)
                 if (result.ok) {
-                    Result.Delivered(result.text, injectedIds)
+                    Result.Delivered(result.text ?: result.replyText, injectedIds)
                 } else {
                     Result.Failed(result.error ?: "adapter_error", injectedIds)
                 }

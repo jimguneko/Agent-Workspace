@@ -38,13 +38,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.bubu.agentworkspace.ai.webview.WebViewSessionManager
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 data class SettingsPrefs(
     val language: String = "id", // "id" | "en"
-    val workspaceMode: String = "SOLO", // "SOLO" | "REMOTE"
+    val workspaceMode: String = "SOLO", // "SOLO" | "REMOTE" | "CUSTOM"
     val remoteServerUrl: String = "http://100.64.0.1:8000",
     val remoteRoomId: String = "",
     val briefingEnabled: Boolean = true,
@@ -77,6 +80,7 @@ class SettingsViewModel @Inject constructor(
     private val apiKeyStore: ApiKeyStore,
     private val adapterRegistry: AdapterRegistry,
     private val seedDataInitializer: SeedDataInitializer,
+    private val webViewSessionManager: WebViewSessionManager,
 ) : ViewModel() {
 
     companion object {
@@ -87,6 +91,8 @@ class SettingsViewModel @Inject constructor(
         val KEY_BRIEFING_TIME = stringPreferencesKey("briefing_time_wib")
         val KEY_BRIEFING_ENABLED = stringPreferencesKey("briefing_enabled_flag")
         private const val ROOM_PIN_KEYSTORE_ID = "__remote_room_pin__"
+        private const val REMOTE_TOKEN_KEYSTORE_ID = "__remote_bearer_token__"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
     val prefs: StateFlow<SettingsPrefs> = dataStore.data
@@ -369,6 +375,84 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun joinRemoteRoom(serverUrl: String, roomId: String, pinInput: String) {
+        val base = serverUrl.trim().trimEnd('/')
+        if (!base.startsWith("http://") && !base.startsWith("https://")) {
+            _statusMessage.value = AppLanguage.t("URL server harus diawali http:// atau https://", "Server URL must start with http:// or https://")
+            return
+        }
+        val cleanRoom = roomId.trim()
+        if (cleanRoom.isEmpty()) {
+            _statusMessage.value = AppLanguage.t("Room ID wajib diisi untuk bergabung", "Room ID is required to join")
+            return
+        }
+        val effectivePin = pinInput.trim().ifEmpty { apiKeyStore.loadApiKey(ROOM_PIN_KEYSTORE_ID).orEmpty() }
+        if (effectivePin.length != 4 || !effectivePin.all { it.isDigit() }) {
+            _statusMessage.value = AppLanguage.t("Masukkan PIN Room 4 digit", "Enter a 4-digit Room PIN")
+            return
+        }
+        viewModelScope.launch {
+            _statusMessage.value = AppLanguage.t("Memverifikasi PIN Room (Argon2)…", "Verifying Room PIN (Argon2)…")
+            val client = ProxyClientBuilder.build()
+            val payload = JSONObject()
+                .put("room_id", cleanRoom)
+                .put("pin", effectivePin)
+                .put("display_name", "Mobile Operator")
+                .toString()
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url("$base/api/v1/auth/room/join")
+                        .addHeader("Content-Type", "application/json")
+                        .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string().orEmpty()
+                    }
+                }
+            }
+            outcome.fold(
+                onSuccess = { (code, body) ->
+                    when (code) {
+                        in 200..299 -> {
+                            val token = runCatching { JSONObject(body).optString("access_token") }.getOrDefault("")
+                            if (token.isNotBlank()) {
+                                apiKeyStore.saveApiKey(REMOTE_TOKEN_KEYSTORE_ID, token)
+                            }
+                            apiKeyStore.saveApiKey(ROOM_PIN_KEYSTORE_ID, effectivePin)
+                            _statusMessage.value = AppLanguage.t(
+                                "✅ Berhasil join Room $cleanRoom (token sesi disimpan di Keystore)",
+                                "✅ Joined Room $cleanRoom (session token stored in Keystore)",
+                            )
+                        }
+                        429 -> _statusMessage.value = AppLanguage.t(
+                            "🔒 Terkunci sementara (5x gagal PIN dalam 15 menit). Coba lagi nanti.",
+                            "🔒 Locked out (5 failed PIN attempts in 15 min). Try again later.",
+                        )
+                        401, 403 -> _statusMessage.value = AppLanguage.t(
+                            "❌ PIN Room salah",
+                            "❌ Invalid Room PIN",
+                        )
+                        404 -> _statusMessage.value = AppLanguage.t(
+                            "⚠️ Room tidak ditemukan atau belum ada PIN di server",
+                            "⚠️ Room not found or PIN not configured on server",
+                        )
+                        else -> _statusMessage.value = AppLanguage.t(
+                            "⚠️ Server merespons HTTP $code",
+                            "⚠️ Server responded HTTP $code",
+                        )
+                    }
+                },
+                onFailure = {
+                    _statusMessage.value = AppLanguage.t(
+                        "❌ Gagal menghubungi $base/api/v1/auth/room/join",
+                        "❌ Could not reach $base/api/v1/auth/room/join",
+                    )
+                },
+            )
+        }
+    }
+
     fun reseedSampleData() {
         viewModelScope.launch {
             seedDataInitializer.seedSampleWorkspace()
@@ -381,6 +465,7 @@ class SettingsViewModel @Inject constructor(
             agentDao.allAgentsOnce().forEach {
                 adapterRegistry.unregister(it.id)
                 apiKeyStore.deleteApiKey(it.id)
+                webViewSessionManager.clearAccountSession(it.id, removeMetadata = true)
             }
             agentDao.deleteAll()
             auditLogDao.insert(

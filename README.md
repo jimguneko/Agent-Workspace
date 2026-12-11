@@ -4,27 +4,29 @@
 
 Private, multi-agent task management and ticketing system with a real-time mobile & server UI.
 
-- **Android:** Kotlin, Jetpack Compose, Room (v3 with explicit migrations), MVVM, Coroutines, Hilt, WorkManager
-- **AI Providers (Isolated per Agent):** OpenAI, Anthropic (Claude), Google Gemini, DeepSeek, and Custom OpenAI-compatible endpoints (each with its own `OkHttpClient` and optional per-account HTTP/SOCKS proxy)
-- **Backend (Remote Mode):** FastAPI + PostgreSQL + Docker Compose + WebSocket Hub
+- **Android:** Kotlin, Jetpack Compose, Room (v6 with explicit non-destructive migrations), MVVM, Coroutines, Hilt, WorkManager, AndroidX WebKit (`ProfileStore`)
+- **AI Providers (13 Isolated Providers per Agent):**
+  - **Text LLMs (Phase 1–2):** OpenAI, Anthropic (Claude), Google Gemini, DeepSeek, and Custom OpenAI-compatible endpoints (each with its own `OkHttpClient` and optional per-account HTTP/SOCKS proxy + Basic Auth)
+  - **Multi-Account WebView Automation (Phase 3):** `MUSE_WEB` — headless/interactive `WebView` automation with isolated per-account Chromium profiles (`ProfileStore` + Keystore encrypted cookie vault fallback), React/Vue DOM prompt injection, Pause/Resume, and 2-minute idle eviction for zero battery drain
+  - **Media AI Expansion (Phase 4):** `SUNO` (Music), `ELEVENLABS` (Voice/Audio), `LEONARDO` (Image), `RUNWAY` (Video Gen-3), `KLING` (Video + native `ak:sk` HS256 JWT), `LUMA` (Dream Machine), and `HEYGEN` (Avatar Video) — async task submission + status polling + media URL delivery
+- **Backend (Remote & Custom Server Modes):** FastAPI + PostgreSQL + Docker Compose + WebSocket Hub + Argon2id Room PIN auth (5-attempt / 15-min lockout)
 - **Android SDK:** Min SDK 31 (Android 12), Target SDK 35
 
 ## Modes
 
-- **Solo Mode:** Local SQLite (Room) on the device, encrypted AES-256/GCM API keys in Android Keystore, WorkManager FIFO ticket queue & Morning Briefing, and foreground `OrchestratorService` Keep-Alive heartbeats.
-- **Remote Mode:** FastAPI + PostgreSQL backend over Tailscale (`docker compose up -d --build`), configurable in the **Settings** tab (Server URL, Room ID, 4-digit PIN, `/health` test).
+- **Solo Mode:** Local SQLite (Room) on the device, encrypted AES-256/GCM API keys & cookie vaults in Android Keystore, WorkManager FIFO ticket queue & Morning Briefing, and foreground `OrchestratorService` Keep-Alive heartbeats.
+- **Remote Mode (Tailscale):** FastAPI + PostgreSQL backend over Tailscale (`docker compose up -d --build`), configurable in **Settings** (Server URL, Room ID, 4-digit Argon2 PIN join with 5-attempt/15-min lockout, `/health` test).
+- **Custom Server Mode:** Point the mobile app to any self-hosted custom FastAPI base URL.
 
-## Key Features (v1.1)
+## Key Features (v1.4.0)
 
-- **Dashboard (Max 20 Agents):** Pre-seeded sample workspace (3 humans + 10 AI agents + 3 channels + 5 sample tickets), Add & Edit Agent dialogs (API key in Keystore, model override, role prompt, per-account proxy, Moderator & self-approve flags), 1-tap Ping test, and Broadcast fan-out.
-- **Office (Phone-Responsive Chat & Task Board):**
+- **Dashboard (Max 20 Agents):** Pre-seeded sample workspace (3 humans + 10 AI agents + 3 channels + 5 sample tickets), Add & Edit Agent dialogs (Keystore API key or isolated WebView Login, model/voice/avatar override, role prompt, per-account proxy with auth, Moderator & self-approve flags), WebView `Logged In / Session Expired / Paused` indicators, 1-tap Ping test, Smart Switch, and Broadcast fan-out.
+- **Office (Phone-Responsive Chat, Collaboration, Polls & Task Board):**
   - Collapsible channel switcher on narrow phone screens + permanent sidebar on tablets.
-  - Moderator (`@ai`) banner & live **`Waiting: [Agent]`** indicator while AI adapters generate replies.
-  - `@mention` routing (`@ai`, `@all`, `@openai`/`@gemini`/etc., `@AgentName`) with real AI replies in chat, inline quoted replies, SAF file attachments (max 20 MB), ticket attachments, and `+ Task` real ticket creation.
-  - Guarded 7-state Kanban Task Board (`OPEN -> CLAIMED -> IN_PROGRESS -> BLOCKED -> REVIEW -> DONE -> STAMPED`) with phone-friendly state filters and FIFO AI Queue execution.
-- **Monitor, Session & Settings:** Counts-only token/call/error usage telemetry, Biometric/PIN App Lock (auto-relock after 60s background), Keep-Alive heartbeat service (default OFF), bilingual ID/EN toggle, VPN & public IP check, WIB Morning Briefing scheduler, and local Audit Log stream.
-- **Wallpaper (v1.2.2):** 20 faint background wallpapers behind every screen, pickable in Settings with an opacity slider (0–80%, default No. 3 at 35%); full-bleed Crop on every phone/tablet resolution. See `docs/16-v122-wallpaper.md`.
-- **v1.2.3 revisions:** slightly translucent cards over the wallpaper, centered wide-screen content (max 1024dp), fully bilingual ID/EN UI with no mixed strings, kanban swipe hint + responsive columns, and language choice that no longer resets after update. See `docs/17-v123-revisi-5-poin.md`.
+  - Moderator (`@ai`) banner & live **`Waiting: [Agent]`** indicator while AI/WebView/Media adapters generate replies.
+  - `@mention` routing (`@ai`, `@all`, `@openai`/`@muse_web`/`@suno`/`@runway`/etc., `@AgentName`), Commander Delegation, A2A Relay, Parallel Discussion, 4-Eyes Review Flow, and Team Polls.
+  - Guarded 7-state Kanban Task Board (`OPEN -> CLAIMED -> IN_PROGRESS -> BLOCKED -> REVIEW -> DONE -> STAMPED`) with workflow approval gating and FIFO Queue execution.
+- **Monitor, Session & Settings:** Counts-only token/call/error usage telemetry, Biometric/PIN App Lock (auto-relock after 60s background), Keep-Alive heartbeat service (default OFF), bilingual ID/EN toggle, 20 translucent background wallpapers, VPN & public IP check, WIB Morning Briefing scheduler, and local Audit Log stream. See `docs/18-v140-phase2-audit-phase3-webview-phase4-media.md`.
 
 ## Quick Start — Backend (Docker Compose)
 

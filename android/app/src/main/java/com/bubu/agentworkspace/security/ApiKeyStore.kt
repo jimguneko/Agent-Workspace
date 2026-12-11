@@ -40,12 +40,23 @@ class ApiKeyStore @Inject constructor(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /** True when an encrypted key is stored for this agent (it may still fail to decrypt). */
-    fun hasApiKey(agentId: String): Boolean = prefs.contains(keyFor(agentId))
+    fun hasApiKey(agentId: String): Boolean = hasSecret(keyFor(agentId))
 
     /** Encrypt and store. Returns false on any failure (nothing partial is kept). */
-    fun saveApiKey(agentId: String, apiKey: String): Boolean {
-        val cleaned = apiKey.trim()
-        if (cleaned.isEmpty()) return false
+    fun saveApiKey(agentId: String, apiKey: String): Boolean = saveSecret(keyFor(agentId), apiKey)
+
+    /** Decrypt and return the key, or null when absent or unreadable. Never logged. */
+    fun loadApiKey(agentId: String): String? = loadSecret(keyFor(agentId))
+
+    /** Remove the stored key for this agent. No-op when absent. */
+    fun deleteApiKey(agentId: String) = deleteSecret(keyFor(agentId))
+
+    /** Generic Keystore-encrypted slot (used for WebView isolated cookie vaults & proxy secrets). */
+    fun hasSecret(slotKey: String): Boolean = prefs.contains(slotKey)
+
+    fun saveSecret(slotKey: String, secret: String): Boolean {
+        val cleaned = secret.trim()
+        if (slotKey.isBlank() || cleaned.isEmpty()) return false
         return try {
             val secretKey = getOrCreateKey() ?: return false
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -55,17 +66,17 @@ class ApiKeyStore @Inject constructor(
             val combined = ByteArray(iv.size + ciphertext.size)
             iv.copyInto(combined)
             ciphertext.copyInto(combined, iv.size)
-            prefs.edit().putString(keyFor(agentId), Base64.encodeToString(combined, Base64.NO_WRAP)).apply()
+            prefs.edit().putString(slotKey, Base64.encodeToString(combined, Base64.NO_WRAP)).apply()
             true
         } catch (_: Exception) {
             false
         }
     }
 
-    /** Decrypt and return the key, or null when absent or unreadable. Never logged. */
-    fun loadApiKey(agentId: String): String? {
+    fun loadSecret(slotKey: String): String? {
+        if (slotKey.isBlank()) return null
         return try {
-            val encoded = prefs.getString(keyFor(agentId), null) ?: return null
+            val encoded = prefs.getString(slotKey, null) ?: return null
             val combined = Base64.decode(encoded, Base64.NO_WRAP)
             if (combined.size <= GCM_IV_BYTES) return null
             val iv = combined.copyOfRange(0, GCM_IV_BYTES)
@@ -79,12 +90,11 @@ class ApiKeyStore @Inject constructor(
         }
     }
 
-    /** Remove the stored key for this agent. No-op when absent. */
-    fun deleteApiKey(agentId: String) {
+    fun deleteSecret(slotKey: String) {
         try {
-            prefs.edit().remove(keyFor(agentId)).apply()
+            prefs.edit().remove(slotKey).apply()
         } catch (_: Exception) {
-            // Best effort only: a stale entry is harmless, loadApiKey fails closed.
+            // Best effort only: a stale entry is harmless, loadSecret fails closed.
         }
     }
 
