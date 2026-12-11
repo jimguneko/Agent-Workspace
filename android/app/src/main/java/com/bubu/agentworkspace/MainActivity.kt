@@ -679,7 +679,6 @@ private fun AgentDetailTab(
         }
     }
     val workingIds by deps.workingTracker.working.collectAsState()
-    val workingIds by deps.workingTracker.working.collectAsState()
     val waitingIds by deps.workingTracker.waiting.collectAsState()
     val workspaceMode by remember(deps.dataStore) {
         deps.dataStore.data.map { it[SettingsViewModel.KEY_MODE] ?: "SOLO" }
