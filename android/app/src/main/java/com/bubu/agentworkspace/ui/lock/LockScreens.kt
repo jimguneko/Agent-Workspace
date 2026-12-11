@@ -42,6 +42,11 @@ import kotlinx.coroutines.launch
  *   while the lock is on. Biometric users get the system prompt
  *   (fingerprint / face / device PIN-pattern-password); PIN users
  *   type the in-app PIN, with the 5-wrong = 15-minute lockout.
+ *
+ * v1.2.1: all text follows the ID/EN language toggle
+ * ([isIndonesian], default Indonesian — same default as the
+ * Dashboard). Before this the lock screens were English-only
+ * while the rest of the app defaulted to Bahasa Indonesia.
  */
 
 /** First-run setup. [onPinCreated] receives the new PIN (4–6 digits). */
@@ -52,6 +57,7 @@ fun LockSetupScreen(
     onPinCreated: (String) -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
+    isIndonesian: Boolean = true,
 ) {
     var showPinForm by remember { mutableStateOf(false) }
     Column(
@@ -59,28 +65,41 @@ fun LockSetupScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Lock Agent Workspace", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            if (isIndonesian) "Kunci Agent Workspace" else "Lock Agent Workspace",
+            style = MaterialTheme.typography.headlineSmall,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Protect your agents and API keys. Unlock with your fingerprint, " +
-                "face, or a PIN every time the app opens.",
+            if (isIndonesian) {
+                "Lindungi agen dan API key Anda. Buka kunci dengan sidik jari, " +
+                    "wajah, atau PIN setiap kali aplikasi dibuka."
+            } else {
+                "Protect your agents and API keys. Unlock with your fingerprint, " +
+                    "face, or a PIN every time the app opens."
+            },
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(24.dp))
         if (showPinForm) {
             PinCreateForm(
-                title = "Create an app PIN",
+                title = if (isIndonesian) "Buat PIN aplikasi" else "Create an app PIN",
                 onPinCreated = onPinCreated,
                 onCancel = { showPinForm = false },
+                isIndonesian = isIndonesian,
             )
         } else {
             if (biometricAvailable) {
                 Button(onClick = onUseBiometric, modifier = Modifier.fillMaxWidth()) {
-                    Text("Use fingerprint / face")
+                    Text(if (isIndonesian) "Pakai sidik jari / wajah" else "Use fingerprint / face")
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Falls back to your device PIN, pattern, or password.",
+                    if (isIndonesian) {
+                        "Cadangannya PIN, pola, atau kata sandi perangkat Anda."
+                    } else {
+                        "Falls back to your device PIN, pattern, or password."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -88,9 +107,11 @@ fun LockSetupScreen(
             OutlinedButton(
                 onClick = { showPinForm = true },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Use an app PIN instead") }
+            ) { Text(if (isIndonesian) "Pakai PIN aplikasi saja" else "Use an app PIN instead") }
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onSkip) { Text("Not now") }
+            TextButton(onClick = onSkip) {
+                Text(if (isIndonesian) "Nanti saja" else "Not now")
+            }
         }
     }
 }
@@ -101,6 +122,7 @@ fun PinCreateForm(
     onPinCreated: (String) -> Unit,
     onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    isIndonesian: Boolean = true,
 ) {
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -109,14 +131,18 @@ fun PinCreateForm(
         Text(title, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
         Text(
-            "4–6 digits. Only a salted hash is stored — never the PIN itself.",
+            if (isIndonesian) {
+                "4–6 digit. Yang disimpan hanya hash bergaram — PIN-nya sendiri tidak pernah disimpan."
+            } else {
+                "4–6 digits. Only a salted hash is stored — never the PIN itself."
+            },
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = pin,
             onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) pin = it },
-            label = { Text("New PIN") },
+            label = { Text(if (isIndonesian) "PIN baru" else "New PIN") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -126,7 +152,7 @@ fun PinCreateForm(
         OutlinedTextField(
             value = confirm,
             onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) confirm = it },
-            label = { Text("Repeat PIN") },
+            label = { Text(if (isIndonesian) "Ulangi PIN" else "Repeat PIN") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -140,16 +166,20 @@ fun PinCreateForm(
         Button(
             onClick = {
                 when {
-                    pin.length < AppLockManager.MIN_PIN_LENGTH -> error = "PIN must be 4–6 digits."
-                    pin != confirm -> error = "PINs do not match."
+                    pin.length < AppLockManager.MIN_PIN_LENGTH -> error =
+                        if (isIndonesian) "PIN harus 4–6 digit." else "PIN must be 4–6 digits."
+                    pin != confirm -> error =
+                        if (isIndonesian) "PIN tidak sama." else "PINs do not match."
                     else -> onPinCreated(pin)
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Save PIN") }
+        ) { Text(if (isIndonesian) "Simpan PIN" else "Save PIN") }
         if (onCancel != null) {
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                Text(if (isIndonesian) "Batal" else "Cancel")
+            }
         }
     }
 }
@@ -169,6 +199,7 @@ fun AppLockScreen(
     onUnlocked: () -> Unit,
     onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    isIndonesian: Boolean = true,
 ) {
     var pin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -192,14 +223,23 @@ fun AppLockScreen(
     ) {
         Text("Agent Workspace", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
-        Text("Locked. Unlock to continue.", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            if (isIndonesian) "Terkunci. Buka kunci untuk melanjutkan."
+            else "Locked. Unlock to continue.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Spacer(Modifier.height(24.dp))
         when (method) {
             LockMethod.BIOMETRIC -> {
                 if (biometricFailed) {
                     Text(
-                        "Authentication was cancelled or failed. " +
-                            "You can also use your device PIN, pattern, or password.",
+                        if (isIndonesian) {
+                            "Autentikasi dibatalkan atau gagal. Anda juga bisa memakai " +
+                                "PIN, pola, atau kata sandi perangkat."
+                        } else {
+                            "Authentication was cancelled or failed. " +
+                                "You can also use your device PIN, pattern, or password."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -208,10 +248,14 @@ fun AppLockScreen(
                         onRequestBiometric { success ->
                             if (success) onUnlocked() else biometricFailed = true
                         }
-                    }) { Text("Try again") }
+                    }) { Text(if (isIndonesian) "Coba lagi" else "Try again") }
                 } else {
                     Text(
-                        "Use your fingerprint, face, or device PIN / pattern / password.",
+                        if (isIndonesian) {
+                            "Pakai sidik jari, wajah, atau PIN / pola / kata sandi perangkat Anda."
+                        } else {
+                            "Use your fingerprint, face, or device PIN / pattern / password."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -220,7 +264,7 @@ fun AppLockScreen(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) pin = it },
-                    label = { Text("App PIN") },
+                    label = { Text(if (isIndonesian) "PIN aplikasi" else "App PIN") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -238,31 +282,47 @@ fun AppLockScreen(
                                 PinResult.Success -> onUnlocked()
                                 is PinResult.Wrong -> {
                                     pin = ""
-                                    message = "Wrong PIN. ${result.remaining} attempt(s) left before a 15-minute lockout."
+                                    message = if (isIndonesian) {
+                                        "PIN salah. Sisa ${result.remaining} percobaan sebelum terkunci 15 menit."
+                                    } else {
+                                        "Wrong PIN. ${result.remaining} attempt(s) left before a 15-minute lockout."
+                                    }
                                 }
                                 is PinResult.LockedOut -> {
                                     pin = ""
                                     val minutes = ((result.untilMillis - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1)
-                                    message = "Too many wrong attempts. Try again in about $minutes minute(s)."
+                                    message = if (isIndonesian) {
+                                        "Terlalu banyak percobaan salah. Coba lagi sekitar $minutes menit lagi."
+                                    } else {
+                                        "Too many wrong attempts. Try again in about $minutes minute(s)."
+                                    }
                                 }
                             }
                         }
                     },
                     enabled = pin.length >= AppLockManager.MIN_PIN_LENGTH,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Unlock") }
+                ) { Text(if (isIndonesian) "Buka kunci" else "Unlock") }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "Forgot your PIN? There is no reset inside the app. " +
-                        "Clearing the app's data (or reinstalling) removes the lock — " +
-                        "and the local workspace with it.",
+                    if (isIndonesian) {
+                        "Lupa PIN? Tidak ada reset di dalam aplikasi. " +
+                            "Menghapus data aplikasi (atau pasang ulang) menghilangkan kuncinya — " +
+                            "sekalian workspace lokalnya."
+                    } else {
+                        "Forgot your PIN? There is no reset inside the app. " +
+                            "Clearing the app's data (or reinstalling) removes the lock — " +
+                            "and the local workspace with it."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
         if (onCancel != null) {
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                Text(if (isIndonesian) "Batal" else "Cancel")
+            }
         }
     }
 }

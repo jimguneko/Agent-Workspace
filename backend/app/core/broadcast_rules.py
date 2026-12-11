@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 MAX_BROADCAST_CHARS = 2000
-MAX_BROADCAST_RECIPIENTS = 10
+MAX_BROADCAST_RECIPIENTS = 20  # = agent slot limit (v1.2.1)
 BROADCAST_MIN_INTERVAL_SECONDS = 60
 KEEP_ALIVE_INTERVALS_MINUTES = (0, 15, 30, 60)
 IDLE_AWAY_THRESHOLD_SECONDS = 30 * 60  # 30 minutes

@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Agent Management Dashboard (spec §4A). Max 10 agent slots in MVP. */
+/** Agent Management Dashboard (spec §4A). Max 20 agent slots (v1.2.1, Master 11 Des 2026). */
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val agentDao: AgentDao,
@@ -47,7 +47,7 @@ class DashboardViewModel @Inject constructor(
 ) : ViewModel() {
 
     companion object {
-        const val MAX_AGENTS = 10
+        const val MAX_AGENTS = 20
     }
 
     /** Agents from Room, mapped to the domain model (with live Keystore key presence). */

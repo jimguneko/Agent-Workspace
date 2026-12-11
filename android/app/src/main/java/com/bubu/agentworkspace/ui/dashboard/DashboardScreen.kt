@@ -52,7 +52,7 @@ import com.bubu.agentworkspace.ui.monitor.quotaResetCountdown
 import kotlinx.coroutines.delay
 
 /**
- * Agent Management Dashboard (spec §4A): slot limit (10/10), Add/Edit Account
+ * Agent Management Dashboard (spec §4A): slot limit (20), Add/Edit Account
  * with Keystore API key + role + model + proxy, Ping test, Broadcast trigger,
  * Logout Session, and responsive phone-friendly card layout.
  */
@@ -120,8 +120,8 @@ fun DashboardScreen(
             }
             if (agents.size >= DashboardViewModel.MAX_AGENTS) {
                 Text(
-                    if (isIndonesian) "Slot 10/10 terisi — tap Edit pada kartu agen untuk memasukkan API key Anda."
-                    else "10/10 slots filled — tap Edit on any agent card to enter your API key.",
+                    if (isIndonesian) "Slot ${DashboardViewModel.MAX_AGENTS}/${DashboardViewModel.MAX_AGENTS} terisi — tap Edit pada kartu agen untuk memasukkan API key Anda."
+                    else "${DashboardViewModel.MAX_AGENTS}/${DashboardViewModel.MAX_AGENTS} slots filled — tap Edit on any agent card to enter your API key.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp),
                 )

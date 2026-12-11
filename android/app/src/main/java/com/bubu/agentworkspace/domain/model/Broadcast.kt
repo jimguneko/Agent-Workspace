@@ -3,11 +3,11 @@ package com.bubu.agentworkspace.domain.model
 /**
  * Broadcast (doc 03 §1). One message fanned out to many agents.
  * Limits are enforced in [BroadcastUseCase] and on the server:
- * max 2000 chars, max 10 recipients, 1 broadcast / 60 s per room.
+ * max 2000 chars, max 20 recipients (= agent slot limit), 1 broadcast / 60 s per room.
  */
 object BroadcastLimits {
     const val MAX_CHARS = 2000
-    const val MAX_RECIPIENTS = 10
+    const val MAX_RECIPIENTS = 20
     const val MIN_INTERVAL_MILLIS = 60_000L
 }
 

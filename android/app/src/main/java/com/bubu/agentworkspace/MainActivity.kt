@@ -239,6 +239,12 @@ private fun AppLockGate(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lockState by appLock.state.collectAsState(initial = null)
+    // v1.2.1: lock screens follow the ID/EN toggle; default Indonesian,
+    // same default as AppNav below.
+    val language by remember(deps.dataStore) {
+        deps.dataStore.data.map { it[SettingsViewModel.KEY_LANGUAGE] ?: "id" }
+    }.collectAsState(initial = "id")
+    val isId = language == "id"
     val biometricAvailable = remember { AppLockManager.isBiometricAvailable(context) }
     var sessionUnlocked by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(LockOverlay.None) }
@@ -278,6 +284,7 @@ private fun AppLockGate(
         when (gate) {
             Gate.Loading -> Box(Modifier.fillMaxSize()) { Text("Loading…", Modifier.padding(24.dp)) }
             Gate.Setup -> LockSetupScreen(
+                isIndonesian = isId,
                 biometricAvailable = biometricAvailable,
                 onUseBiometric = {
                     scope.launch { appLock.enableBiometric(); sessionUnlocked = true }
@@ -288,6 +295,7 @@ private fun AppLockGate(
                 onSkip = { scope.launch { appLock.markSetupSkipped() } },
             )
             Gate.Locked -> AppLockScreen(
+                isIndonesian = isId,
                 method = lockState?.method ?: LockMethod.PIN,
                 onRequestBiometric = onRequestBiometric,
                 manager = appLock,
@@ -306,6 +314,7 @@ private fun AppLockGate(
                 LockOverlay.None -> {}
                 LockOverlay.Setup -> Surface(Modifier.fillMaxSize()) {
                     LockSetupScreen(
+                        isIndonesian = isId,
                         biometricAvailable = biometricAvailable,
                         onUseBiometric = {
                             scope.launch { appLock.enableBiometric(); overlay = LockOverlay.None }
@@ -318,6 +327,7 @@ private fun AppLockGate(
                 }
                 LockOverlay.VerifyDisable -> Surface(Modifier.fillMaxSize()) {
                     AppLockScreen(
+                        isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
                         onRequestBiometric = onRequestBiometric,
                         manager = appLock,
@@ -327,6 +337,7 @@ private fun AppLockGate(
                 }
                 LockOverlay.VerifyChangePin -> Surface(Modifier.fillMaxSize()) {
                     AppLockScreen(
+                        isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
                         onRequestBiometric = onRequestBiometric,
                         manager = appLock,
@@ -337,7 +348,8 @@ private fun AppLockGate(
                 LockOverlay.ChangePinForm -> Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(24.dp)) {
                         PinCreateForm(
-                            title = "Set a new app PIN",
+                            title = if (isId) "Atur PIN aplikasi baru" else "Set a new app PIN",
+                            isIndonesian = isId,
                             onPinCreated = { pin ->
                                 scope.launch { appLock.setPin(pin); overlay = LockOverlay.None }
                             },
@@ -347,6 +359,7 @@ private fun AppLockGate(
                 }
                 LockOverlay.VerifyToBiometric -> Surface(Modifier.fillMaxSize()) {
                     AppLockScreen(
+                        isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
                         onRequestBiometric = onRequestBiometric,
                         manager = appLock,
@@ -356,6 +369,7 @@ private fun AppLockGate(
                 }
                 LockOverlay.VerifyToPin -> Surface(Modifier.fillMaxSize()) {
                     AppLockScreen(
+                        isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
                         onRequestBiometric = onRequestBiometric,
                         manager = appLock,

@@ -21,7 +21,7 @@ import kotlinx.coroutines.withTimeout
  *
  * Guarantees:
  * - RBAC: Admin / Moderator only.
- * - Max 2000 chars, max 10 recipients, 1 broadcast / 60 s per room.
+ * - Max 2000 chars, max 20 recipients, 1 broadcast / 60 s per room.
  * - One agent failing (timeout / error) never fails the others:
  *   each recipient gets its own SENT / FAILED row and the report
  *   is returned even when every recipient failed.

@@ -16,7 +16,7 @@ Private, multi-agent task management and ticketing system with a real-time mobil
 
 ## Key Features (v1.1)
 
-- **Dashboard (Max 10 Agents):** Pre-seeded sample workspace (3 humans + 10 AI agents + 3 channels + 5 sample tickets), Add & Edit Agent dialogs (API key in Keystore, model override, role prompt, per-account proxy, Moderator & self-approve flags), 1-tap Ping test, and Broadcast fan-out.
+- **Dashboard (Max 20 Agents):** Pre-seeded sample workspace (3 humans + 10 AI agents + 3 channels + 5 sample tickets), Add & Edit Agent dialogs (API key in Keystore, model override, role prompt, per-account proxy, Moderator & self-approve flags), 1-tap Ping test, and Broadcast fan-out.
 - **Office (Phone-Responsive Chat & Task Board):**
   - Collapsible channel switcher on narrow phone screens + permanent sidebar on tablets.
   - Moderator (`@ai`) banner & live **`Waiting: [Agent]`** indicator while AI adapters generate replies.

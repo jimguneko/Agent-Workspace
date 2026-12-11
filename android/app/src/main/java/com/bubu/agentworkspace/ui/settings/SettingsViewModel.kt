@@ -364,11 +364,11 @@ class SettingsViewModel @Inject constructor(
                     actorId = "Owner",
                     targetId = "",
                     targetType = "room",
-                    detail = "Semua slot agen dikosongkan (0/10)",
+                    detail = "Semua slot agen dikosongkan (0/20)",
                     createdAtMillis = System.currentTimeMillis(),
                 ),
             )
-            _statusMessage.value = "Semua slot agen dikosongkan (0/10)"
+            _statusMessage.value = "Semua slot agen dikosongkan (0/20)"
         }
     }
 }

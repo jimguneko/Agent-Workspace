@@ -80,7 +80,7 @@ class SeedDataInitializer @Inject constructor(
         )
         humans.forEach { userDao.insert(it) }
 
-        // 2. Ten sample AI agents across the 5 providers (slots 10/10; editable via Dashboard -> Edit)
+        // 2. Ten sample AI agents across the 5 providers (slots 10/20 since v1.2.1; editable via Dashboard -> Edit)
         val kuratorId = "agent-kurator"
         val koderId = "agent-koder"
         val risetId = "agent-riset"
@@ -234,7 +234,7 @@ class SeedDataInitializer @Inject constructor(
                 id = "kb-welcome",
                 roomId = ROOM_GENERAL_ID,
                 title = "Workspace SOP",
-                bodyMd = "Agent Workspace Phase 1: 4-eyes ticket review, max 10 active AI agents, counts-only usage telemetry.",
+                bodyMd = "Agent Workspace Phase 1: 4-eyes ticket review, max 20 active AI agents, counts-only usage telemetry.",
                 tagsCsv = "sop,phase1",
                 isGlobal = true,
                 allowAiRead = true,

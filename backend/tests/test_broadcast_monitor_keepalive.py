@@ -42,9 +42,9 @@ def test_broadcast_limits():
         pass
     try:
         validate_broadcast(role="ADMIN", body="hi",
-                           agent_ids=[f"a{i}" for i in range(11)],
+                           agent_ids=[f"a{i}" for i in range(21)],
                            seconds_since_last_broadcast=None)
-        raise AssertionError("11 recipients should fail")
+        raise AssertionError("21 recipients should fail")
     except BroadcastValidationError:
         pass
     try:
