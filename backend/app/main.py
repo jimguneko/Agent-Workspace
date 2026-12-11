@@ -41,14 +41,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api import broadcasts, heartbeat, monitor, office
+from app.api import broadcasts, collaboration, heartbeat, monitor, office
 from app.api.office import set_agent_token_verifier, set_event_emitter, set_session_factory
 from app.core import security
 from app.core.agent_tokens import verify_token
 from app.models.base import Base
 # Import every model module so Base.metadata holds all tables before
 # create_all runs in the lifespan (core.py: users/agents/rooms).
-from app.models import broadcast, core, office as office_models, usage  # noqa: F401
+from app.models import broadcast, collaboration as collaboration_models, core, office as office_models, usage  # noqa: F401
 from app.models.office import AgentToken
 from app.services import queue_worker
 
@@ -164,12 +164,15 @@ app = FastAPI(title="Agent Workspace", version="0.1.0", lifespan=lifespan)
 app.include_router(broadcasts.router)
 app.include_router(monitor.router)
 app.include_router(heartbeat.router)
+app.include_router(collaboration.router)
 office.register_office_routers(app)
 
 # Wire the Office router seams.
 set_session_factory(_async_session_factory)
 set_agent_token_verifier(verify_bearer_token)
 set_event_emitter(_emit_event)
+# Collaboration router seam (v1.2, Group B item 5): same session factory.
+collaboration.set_session_factory(_async_session_factory)
 security.set_token_verifier(verify_bearer_token)
 
 # Wire the legacy sync routers' get_db placeholders to the sync session.

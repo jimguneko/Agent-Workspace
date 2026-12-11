@@ -260,3 +260,105 @@ versionCode 2 → **3**. Package unchanged
   entity while docs/04 says rooms default to requiring approval;
   the Solo approval policy reads the stored room value when present
   and defaults to `true` only when the room row is missing.
+
+# v1.2 — Missing Features, Group B (11 Des 2026)
+
+Group B of the v1.2 feature batch: items 5, 6, 11 (in that order,
+one push per item, Actions run polled green after each push).
+Group A is above; Group C appends below — do not overwrite.
+
+Base: local HEAD `4ea20a8` (NOT `7a1a21d` as the task brief said —
+no such commit exists locally; the Group A push commits `47ffaec` /
+`de99323` exist only on remote main, the local tree holds Group A's
+work as uncommitted changes). All Group B pushes use
+`github_api.py push_tree` with parent = current remote main, so they
+build on Group A's remote commits.
+
+## Item 5 — Advanced Group Chat Collaboration Modes — Done
+
+- Shared domain model: `domain/model/Collaboration.kt` —
+  `CollaborationRun` (id, roomId, mode, commanderId, task, rounds,
+  status running/done/failed, summary, ticketId) +
+  `CollaborationStep` (agentId/agentName/label/status/output/error)
+  + pure parsers `parseSubTasks` (numbered/bullet lines) and
+  `parseReviewVerdict` (APPROVE/CHANGES first line; UNCLEAR counts
+  as CHANGES, never as approval).
+- Room v4: `CollaborationRunEntity` / `CollaborationStepEntity`
+  (`data/local/entity/CollaborationEntity.kt`) +
+  `CollaborationDao` (`data/local/dao/CollaborationDao.kt`) +
+  `MIGRATION_3_4` (`data/local/AppDatabase.kt`, version 4, explicit
+  migration, no destructive fallback). Runs survive
+  rotation/restart (Flow per room + per run).
+- Runner: `domain/usecase/CollaborationUseCase.kt` — all four modes,
+  every step dispatched via Group A `AgentDispatch` (real adapter,
+  knowledge-injected prompt via PromptBuilder, Working badge held):
+  - Commander Delegation: commander decomposes (role prompt asks
+    for a numbered list) → sub-tasks delegated in parallel
+    (coroutines, round-robin over delegates) → commander summarizes.
+    1–3 rounds, default 2; round N+1 continues from round N's
+    summary. Empty parse → FAILED `commander_no_subtasks`. A failed
+    delegate step is recorded FAILED and noted in the summary; the
+    run is DONE when a summary is produced.
+  - A2A Relay: sequential, each output is the next input; any failed
+    step stops the chain visibly (later steps never created, run
+    FAILED, summary says where it stopped).
+  - Parallel Discussion: one question to N agents at once
+    (coroutines); each reply recorded side-by-side with timestamps;
+    run DONE when all steps settle, failures listed in the summary.
+  - Review Flow: author drafts → a DIFFERENT agent reviews (4-eyes;
+    reviewer == author is recorded as a FAILED run
+    `reviewer_must_differ`). Verdict parsed from the first line;
+    on CHANGES the author revises (max 2 revision rounds), then the
+    result is recorded. A linked `ticketId` is recorded only — the
+    ticket state is never changed by a run.
+  - No-adapter steps are recorded FAILED `no_adapter`, never
+    invented. Step outputs + the final summary are also posted as
+    messages in the room (agent messages for replies, system
+    messages for failures/summaries), so the run is visible in the
+    Chat tab too. Audited: `collab.started` / `collab.step_failed` /
+    `collab.done` / `collab.failed` (error codes only).
+- UI: `ui/office/CollaborationScreen.kt` +
+  `CollaborationViewModel.kt` — "Collab" tab in Office
+  (`OfficeScreen.kt`, tab 4): mode picker, task/question input,
+  commander dropdown + delegate checkboxes + rounds 1/2/3,
+  relay ordered tap-to-add list, parallel checkboxes, review
+  author/reviewer dropdowns + optional ticket id; run cards show
+  mode/status/task/rounds, every step (agent + label + status +
+  output / error code) and the summary.
+- Backend (record-keeping; execution stays Solo-side — the backend
+  has no per-agent adapter dispatch yet, same as the queue
+  `run_job` placeholder in `backend/app/main.py`):
+  `backend/app/core/collaboration_rules.py` (pure validation),
+  `backend/app/models/collaboration.py`
+  (`collaboration_runs` / `collaboration_steps`),
+  `backend/app/api/collaboration.py` — 5 routes, default-deny via
+  `get_current_user`: POST/GET
+  `/rooms/{room_id}/collaborations`, GET
+  `/collaborations/{run_id}` (run + steps), POST
+  `/collaborations/{run_id}/steps`, PATCH
+  `/collaborations/{run_id}` (status/summary). Registered in
+  `backend/app/main.py` (router + models + session-factory seam).
+  SQL: `database/migrations/005_v12_collaboration.sql`.
+- Backend tests: `backend/tests/test_collaboration.py` — 13 tests
+  (7 pure rules + 6 API: 401 on all 5 endpoints, 404 unknown
+  room/run, 400 bad mode/rounds/blank task/relay<2/review
+  same-agent/failed-step-without-error, create/list/get round-trip
+  with a done + a `no_adapter` step, PATCH status/summary +
+  bad-status 400). Suite total now **40 discoverable + 8
+  standalone = 48 passing** (was 35).
+
+## Group B — Push + Actions (per item)
+
+- Push 1 (item 5): commit TBD, run TBD.
+
+## Not verified / open (Group B — do not claim otherwise)
+
+- Kotlin was NOT compiled on this VM (no Android SDK/Gradle);
+  the Actions run after each push is the first real compile.
+  Nothing was verified on a real phone: any collaboration run,
+  Smart Switch pick, quota countdown ticking, or poll vote.
+- Backend queue worker `run_job` is STILL the `"no_adapter"`
+  placeholder in `backend/app/main.py` (Remote side) — only the
+  Solo `JobRunner` and the Solo `CollaborationUseCase` dispatch
+  real adapters. The collaboration backend endpoints persist runs
+  recorded by the Solo client; the server executes nothing.

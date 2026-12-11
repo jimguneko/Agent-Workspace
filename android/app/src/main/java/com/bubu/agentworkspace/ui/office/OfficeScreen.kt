@@ -77,6 +77,7 @@ fun OfficeScreen(
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Tasks") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Queue") })
                 Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Knowledge") })
+                Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text("Collab") })
             }
             when (tab) {
                 0 -> Column(Modifier.weight(1f)) {
@@ -144,6 +145,14 @@ fun OfficeScreen(
                         knowledgeViewModel.load(selected?.id, state.currentUserId)
                     }
                     KnowledgeScreen(viewModel = knowledgeViewModel, modifier = Modifier.weight(1f))
+                }
+                4 -> {
+                    // v1.2 item 5 (Group B): group-chat collaboration modes.
+                    val collaborationViewModel: CollaborationViewModel = hiltViewModel()
+                    LaunchedEffect(selected?.id) {
+                        collaborationViewModel.load(selected?.id)
+                    }
+                    CollaborationScreen(viewModel = collaborationViewModel, modifier = Modifier.weight(1f))
                 }
             }
         }

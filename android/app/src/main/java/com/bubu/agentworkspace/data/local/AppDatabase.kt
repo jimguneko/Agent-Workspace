@@ -10,6 +10,7 @@ import com.bubu.agentworkspace.data.local.dao.AgentUsageDao
 import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.BriefingScheduleDao
 import com.bubu.agentworkspace.data.local.dao.BroadcastDao
+import com.bubu.agentworkspace.data.local.dao.CollaborationDao
 import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
@@ -24,6 +25,8 @@ import com.bubu.agentworkspace.data.local.entity.AuditLogEntity
 import com.bubu.agentworkspace.data.local.entity.BriefingScheduleEntity
 import com.bubu.agentworkspace.data.local.entity.BroadcastEntity
 import com.bubu.agentworkspace.data.local.entity.BroadcastRecipientEntity
+import com.bubu.agentworkspace.data.local.entity.CollaborationRunEntity
+import com.bubu.agentworkspace.data.local.entity.CollaborationStepEntity
 import com.bubu.agentworkspace.data.local.entity.JobQueueEntity
 import com.bubu.agentworkspace.data.local.entity.KnowledgeEntryEntity
 import com.bubu.agentworkspace.data.local.entity.MessageAckEntity
@@ -43,6 +46,7 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
  * v3: Solo audit log table (docs/13) + tickets.completedAtMillis
  *     (avg open→done stats). API keys are NOT stored here — they
  *     live in Android Keystore.
+ * v4: Collaboration runs + steps (docs/13, Group B item 5).
  *
  * The migration is explicit (no destructive fallback): user data must
  * survive an update, same as the APK signing key must survive (docs/06).
@@ -65,8 +69,10 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
         BriefingScheduleEntity::class,
         MessageAckEntity::class,
         AuditLogEntity::class,
+        CollaborationRunEntity::class,
+        CollaborationStepEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -83,6 +89,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun knowledgeDao(): KnowledgeDao
     abstract fun briefingScheduleDao(): BriefingScheduleDao
     abstract fun auditLogDao(): AuditLogDao
+    abstract fun collaborationDao(): CollaborationDao
 
     companion object {
         const val DATABASE_NAME = "agent_workspace.db"
@@ -196,6 +203,35 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_actorId` ON `audit_logs` (`actorId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_createdAtMillis` ON `audit_logs` (`createdAtMillis`)")
                 db.execSQL("ALTER TABLE tickets ADD COLUMN completedAtMillis INTEGER")
+            }
+        }
+
+        /** v3 -> v4: collaboration runs + steps (docs/13, Group B item 5). */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `collaboration_runs` (" +
+                        "`id` TEXT NOT NULL, `roomId` TEXT NOT NULL, `mode` TEXT NOT NULL, " +
+                        "`commanderId` TEXT, `task` TEXT NOT NULL, `rounds` INTEGER NOT NULL, " +
+                        "`maxRevisions` INTEGER NOT NULL, `status` TEXT NOT NULL, " +
+                        "`summary` TEXT, `ticketId` TEXT, " +
+                        "`createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`roomId`) REFERENCES `rooms`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collaboration_runs_roomId` ON `collaboration_runs` (`roomId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collaboration_runs_createdAtMillis` ON `collaboration_runs` (`createdAtMillis`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `collaboration_steps` (" +
+                        "`id` TEXT NOT NULL, `runId` TEXT NOT NULL, `agentId` TEXT NOT NULL, " +
+                        "`agentName` TEXT NOT NULL, `label` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                        "`output` TEXT, `error` TEXT, " +
+                        "`createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`runId`) REFERENCES `collaboration_runs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collaboration_steps_runId` ON `collaboration_steps` (`runId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collaboration_steps_createdAtMillis` ON `collaboration_steps` (`createdAtMillis`)")
             }
         }
     }

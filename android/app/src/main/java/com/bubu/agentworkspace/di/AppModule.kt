@@ -18,6 +18,7 @@ import com.bubu.agentworkspace.data.local.dao.AgentUsageDao
 import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.BriefingScheduleDao
 import com.bubu.agentworkspace.data.local.dao.BroadcastDao
+import com.bubu.agentworkspace.data.local.dao.CollaborationDao
 import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
@@ -29,6 +30,7 @@ import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.usecase.AuditLogger
 import com.bubu.agentworkspace.domain.usecase.AgentDispatch
 import com.bubu.agentworkspace.domain.usecase.BroadcastUseCase
+import com.bubu.agentworkspace.domain.usecase.CollaborationUseCase
 import com.bubu.agentworkspace.domain.usecase.KeepAliveUseCase
 import com.bubu.agentworkspace.domain.usecase.MonitorUseCase
 import com.bubu.agentworkspace.domain.usecase.PromptBuilder
@@ -70,7 +72,7 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.DATABASE_NAME)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
             .build()
 
     @Provides fun provideAgentDao(db: AppDatabase): AgentDao = db.agentDao()
@@ -86,6 +88,7 @@ object AppModule {
     @Provides fun provideKnowledgeDao(db: AppDatabase): KnowledgeDao = db.knowledgeDao()
     @Provides fun provideBriefingScheduleDao(db: AppDatabase): BriefingScheduleDao = db.briefingScheduleDao()
     @Provides fun provideAuditLogDao(db: AppDatabase): AuditLogDao = db.auditLogDao()
+    @Provides fun provideCollaborationDao(db: AppDatabase): CollaborationDao = db.collaborationDao()
 
     @Provides
     @Singleton
@@ -106,6 +109,15 @@ object AppModule {
         promptBuilder: PromptBuilder,
         workingTracker: WorkingTracker,
     ): AgentDispatch = AgentDispatch(registry, promptBuilder, workingTracker)
+
+    @Provides
+    @Singleton
+    fun provideCollaborationUseCase(
+        agentDispatch: AgentDispatch,
+        collaborationDao: CollaborationDao,
+        messageDao: MessageDao,
+        auditLogger: AuditLogger,
+    ): CollaborationUseCase = CollaborationUseCase(agentDispatch, collaborationDao, messageDao, auditLogger)
 
     @Provides
     @Singleton
