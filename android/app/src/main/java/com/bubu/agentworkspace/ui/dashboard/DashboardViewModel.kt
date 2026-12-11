@@ -3,6 +3,7 @@ package com.bubu.agentworkspace.ui.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bubu.agentworkspace.ai.adapter.AdapterFactory
+import com.bubu.agentworkspace.ai.adapter.UsageRecorder
 import com.bubu.agentworkspace.data.local.SeedDataInitializer
 import com.bubu.agentworkspace.data.local.dao.AgentDao
 import com.bubu.agentworkspace.data.local.dao.AuditLogDao
