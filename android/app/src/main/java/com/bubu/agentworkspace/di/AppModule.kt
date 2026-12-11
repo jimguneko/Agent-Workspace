@@ -117,7 +117,8 @@ object AppModule {
         registry: AdapterRegistry,
         promptBuilder: PromptBuilder,
         workingTracker: WorkingTracker,
-    ): AgentDispatch = AgentDispatch(registry, promptBuilder, workingTracker)
+        skillDao: SkillDao,
+    ): AgentDispatch = AgentDispatch(registry, promptBuilder, workingTracker, skillDao)
 
     @Provides
     @Singleton

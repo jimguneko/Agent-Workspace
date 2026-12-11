@@ -40,6 +40,10 @@ interface SkillDao {
     @Query("SELECT * FROM agent_skills WHERE agentId = :agentId")
     suspend fun linksForAgent(agentId: String): List<AgentSkillCrossRef>
 
+    /** Agent ids holding a skill (Skills screen assignment map). */
+    @Query("SELECT agentId FROM agent_skills WHERE skillId = :skillId")
+    suspend fun linksForSkill(skillId: String): List<String>
+
     /** Assign / transfer target: REPLACE makes re-assign idempotent. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun assign(link: AgentSkillCrossRef)

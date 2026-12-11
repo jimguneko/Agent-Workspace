@@ -1,6 +1,8 @@
 package com.bubu.agentworkspace.domain.usecase
 
+import com.bubu.agentworkspace.data.local.dao.SkillDao
 import com.bubu.agentworkspace.di.AdapterRegistry
+import kotlinx.coroutines.flow.first
 
 /**
  * Shared per-agent dispatch (v1.2, Group A items 5 + 8).
@@ -22,6 +24,8 @@ class AgentDispatch(
     private val registry: AdapterRegistry,
     private val promptBuilder: PromptBuilder,
     private val workingTracker: WorkingTracker,
+    /** v1.2 item 9: the agent's assigned skill templates are injected into its prompts. */
+    private val skillDao: SkillDao? = null,
 ) {
     sealed interface Result {
         data class Delivered(val text: String?, val injectedEntryIds: List<String>) : Result
@@ -37,7 +41,12 @@ class AgentDispatch(
     ): Result {
         val adapter = registry.adapters[agentId] ?: return Result.NoAdapter()
         return workingTracker.track(agentId) {
-            val (prompt, injectedIds) = promptBuilder.build(roomId, rolePrompt, userMessage)
+            // Assigned skills (v1.2 item 9): prompt templates only; a DAO
+            // failure must never block the dispatch itself.
+            val skillTemplates = runCatching {
+                skillDao?.skillsForAgent(agentId)?.first()?.map { it.promptTemplate }.orEmpty()
+            }.getOrDefault(emptyList())
+            val (prompt, injectedIds) = promptBuilder.build(roomId, rolePrompt, userMessage, skillTemplates)
             try {
                 val result = adapter.sendMessage(prompt)
                 if (result.ok) {

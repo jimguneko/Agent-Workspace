@@ -42,6 +42,8 @@ class PromptBuilder(
         roomId: String?,
         rolePrompt: String,
         userMessage: String,
+        /** Assigned skill templates (v1.2 item 9): appended to the role section, after the role prompt. */
+        skills: List<String> = emptyList(),
     ): Pair<String, List<String>> {
         val roomKnowledge = if (roomId != null) {
             knowledgeDao.readableForRoom(roomId).map { it.toDomain() }
@@ -49,6 +51,12 @@ class PromptBuilder(
             emptyList()
         }
         val notebook = knowledgeDao.globalOnce().map { it.toDomain() }
-        return knowledgeUseCase.buildPromptContext(roomKnowledge, notebook, rolePrompt, userMessage)
+        val skillSection = if (skills.isEmpty()) {
+            ""
+        } else {
+            "\n\nSkills:\n" + skills.joinToString("\n") { "- $it" }
+        }
+        val effectiveRole = (rolePrompt + skillSection).trim()
+        return knowledgeUseCase.buildPromptContext(roomKnowledge, notebook, effectiveRole, userMessage)
     }
 }

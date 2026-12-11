@@ -18,10 +18,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -46,6 +50,8 @@ fun AgentDetailScreen(
     isWaiting: Boolean = false,
     /** v1.2 item 2: per-agent self-approve toggle (default FALSE). Null = hidden. */
     onToggleSelfApprove: ((Boolean) -> Unit)? = null,
+    /** v1.2 item 9: role prompt editor. Null = hidden. */
+    onSaveRolePrompt: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
@@ -113,6 +119,30 @@ fun AgentDetailScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                if (onSaveRolePrompt != null) {
+                    var rolePrompt by remember(agent.id) { mutableStateOf(agent.rolePrompt) }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Role prompt", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Prepended to this agent's adapter prompts (after Shared Knowledge and Notebook). Persists across sessions.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedTextField(
+                                value = rolePrompt,
+                                onValueChange = { rolePrompt = it },
+                                label = { Text("Role prompt") },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                minLines = 3,
+                            )
+                            Button(
+                                onClick = { onSaveRolePrompt(rolePrompt) },
+                                modifier = Modifier.padding(top = 8.dp),
+                            ) { Text("Save role prompt") }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
                 Text("Recent activity", style = MaterialTheme.typography.titleMedium)
                 if (detail.recentActivity.isEmpty()) {
                     Text("No activity yet.", style = MaterialTheme.typography.bodySmall)

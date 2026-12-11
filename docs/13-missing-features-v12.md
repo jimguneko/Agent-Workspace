@@ -576,3 +576,63 @@ uncommitted changes (remote main is ahead). All Group C pushes use
 ## Group C — Push + Actions (per item)
 
 - Push 1 (items 16 + 8): commit PENDING, run PENDING.
+
+# v1.2 — Missing Features, Group D (11 Des 2026, resume)
+
+Group D of the v1.2 feature batch: item 9 (Shared Skills & Role
+Prompts + Skill Transfer), resumed after the PR #3 merge + fix
+(main `4ed1103`, run 48715718182 green, v1.2.0). Groups A–C are
+above; do not overwrite them.
+
+## Item 9 — Shared Skills & Role Prompts + Skill Transfer — Done
+
+- Restored the Group C stash UI (was never pushed):
+  `ui/settings/SkillsScreen.kt` + `ui/settings/SkillsViewModel.kt`
+  (from `/tmp/aw-19item-stash/`), with one adaptation: the
+  ViewModel called `skillDao.linksForAgentIds(skillId)`, which does
+  not exist — new DAO query `SkillDao.linksForSkill(skillId):
+  List<String>` (`data/local/dao/SkillDao.kt`) and the ViewModel
+  calls it. Unused `Skill` import removed.
+- Wired into Settings: route `settings/skills` in
+  `MainActivity.kt` (same pattern as `settings/notebook`) and
+  `onOpenSkills` passed to `SettingsScreen`, so the Skills card
+  (previously hidden because the callback was null) now opens.
+- Role prompt editor: new "Role prompt" card in
+  `ui/agent/AgentDetailScreen.kt` (optional
+  `onSaveRolePrompt` callback) — text field + Save, wired in
+  `MainActivity.kt` `AgentDetailTab` to
+  `AgentDao.updateRolePrompt` + audit `role_prompt.changed` +
+  reload. The prompt persists across sessions (Room column
+  `agents.rolePrompt`, v6) and is already prepended to adapter
+  prompts via `PromptBuilder`.
+- Skill injection into dispatch: `PromptBuilder.build` gained an
+  optional `skills: List<String>` parameter (default empty, so
+  the Broadcast and JobRunner call sites are unchanged) — the
+  templates are appended as a "Skills:" section after the role
+  prompt. `AgentDispatch` now takes an optional `SkillDao` and
+  loads the agent's assigned skill templates
+  (`skillsForAgent(agentId).first()`) per dispatch; a DAO failure
+  never blocks the dispatch (runCatching → empty list).
+  `AppModule.provideAgentDispatch` passes the `SkillDao`.
+- Transfer is copy, not move: `SkillsViewModel.transfer` assigns
+  the link to the target agent and audits `skill.transferred`;
+  the source keeps its copy. Templates are validated by
+  `SkillRules` (rejects `api_key` / `sk-` / `Bearer `).
+
+## Not restored (deliberately)
+
+- Stash file `domain/model/Proxy.kt` (`ProxyConfig`) was NOT
+  restored: nothing in the tree references it, and the
+  `ApiKeyStore` proxy-secret methods its comment promises do not
+  exist. Per-account proxy already works via the `proxyUrl`
+  string (Dashboard Edit/Key → `AdapterFactory` →
+  `ProxyClientBuilder.build(entity.proxyUrl)`). Proxy auth
+  (username/password) is not supported — noted as a gap in
+  docs/14.
+- Stash file `ui/common/AvatarImage.kt` was restored to the tree
+  in this push but is first USED in Group E (item 17); it
+  compiles standalone.
+
+## Group D — Push + Actions (per item)
+
+- Push 1 (item 9): commit PENDING, run PENDING.

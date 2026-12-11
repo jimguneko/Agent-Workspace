@@ -109,6 +109,8 @@ import com.bubu.agentworkspace.ui.settings.NotebookScreen
 import com.bubu.agentworkspace.ui.settings.NotebookViewModel
 import com.bubu.agentworkspace.ui.settings.SettingsScreen
 import com.bubu.agentworkspace.ui.settings.SettingsViewModel
+import com.bubu.agentworkspace.ui.settings.SkillsScreen
+import com.bubu.agentworkspace.ui.settings.SkillsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
@@ -516,6 +518,7 @@ private fun AppNav(
                 SettingsScreen(
                     viewModel = vm,
                     onOpenNotebook = { navController.navigate("settings/notebook") },
+                    onOpenSkills = { navController.navigate("settings/skills") },
                     onOpenSession = { navController.navigate("session") },
                 )
             }
@@ -523,6 +526,11 @@ private fun AppNav(
                 val vm: NotebookViewModel = hiltViewModel()
                 LaunchedEffect(Unit) { vm.load() }
                 NotebookScreen(viewModel = vm)
+            }
+            composable("settings/skills") {
+                val vm: SkillsViewModel = hiltViewModel()
+                LaunchedEffect(Unit) { vm.load("owner") }
+                SkillsScreen(viewModel = vm)
             }
             composable("agent/{agentId}") { backStackEntry ->
                 val agentId = backStackEntry.arguments?.getString("agentId") ?: ""
@@ -721,6 +729,14 @@ private fun AgentDetailTab(
             scope.launch {
                 deps.agentDao.updateCanSelfApprove(agentId, allowed)
                 deps.auditLogger.log("self_approve.changed", "owner", agentId, "agent", if (allowed) "enabled" else "disabled")
+                reloadTick++
+            }
+        },
+        // Role prompt editor (v1.2 item 9): persisted via Room, audited.
+        onSaveRolePrompt = { text ->
+            scope.launch {
+                deps.agentDao.updateRolePrompt(agentId, text)
+                deps.auditLogger.log("role_prompt.changed", "owner", agentId, "agent", "")
                 reloadTick++
             }
         },
