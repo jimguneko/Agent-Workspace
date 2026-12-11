@@ -1,0 +1,169 @@
+package com.bubu.agentworkspace.ui.webview
+
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.bubu.agentworkspace.ai.webview.WebViewSessionManager
+
+/**
+ * Full-screen interactive WebView authentication modal (Phase 3 / 4.txt §3).
+ *
+ * Binds the visible [WebView] to the agent's isolated profile (`aw_agent_<id>`) via
+ * [WebViewSessionManager.configureIsolatedWebView], so manual login cookies are saved
+ * strictly inside that account's profile and never leak to other web accounts.
+ */
+@Composable
+fun WebLoginDialog(
+    agentId: String,
+    agentName: String,
+    initialUrl: String,
+    sessionManager: WebViewSessionManager,
+    isIndonesian: Boolean = true,
+    onLoginSaved: (currentUrl: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val targetUrl = remember(initialUrl) { sessionManager.normalizeUrl(initialUrl) }
+    var currentUrl by remember { mutableStateOf(targetUrl) }
+    var isLoading by remember { mutableStateOf(true) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(agentId) {
+        onDispose {
+            webViewRef?.let { wv ->
+                runCatching {
+                    sessionManager.cookieManagerFor(agentId).flush()
+                    wv.stopLoading()
+                    wv.destroy()
+                }
+            }
+            webViewRef = null
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isIndonesian) "Login Web: $agentName" else "Web Login: $agentName",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (sessionManager.isMultiProfileSupported()) {
+                                    if (isIndonesian) "Profil Terisolasi: ${sessionManager.profileNameFor(agentId)}"
+                                    else "Isolated Profile: ${sessionManager.profileNameFor(agentId)}"
+                                } else {
+                                    if (isIndonesian) "Vault Cookie Terenkripsi per Akun"
+                                    else "Encrypted Per-Account Cookie Vault"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text(if (isIndonesian) "Tutup" else "Close")
+                        }
+                    }
+                    Text(
+                        text = currentUrl,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { webViewRef?.reload() },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (isIndonesian) "Muat Ulang" else "Reload", maxLines = 1)
+                        }
+                        Button(
+                            onClick = { onLoginSaved(webViewRef?.url ?: currentUrl) },
+                            modifier = Modifier.weight(1.6f),
+                        ) {
+                            Text(
+                                if (isIndonesian) "Simpan Sesi Login" else "Save Login Session",
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (isLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                AndroidView(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            sessionManager.configureIsolatedWebView(agentId, this)
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    super.onPageStarted(view, url, favicon)
+                                    isLoading = true
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    isLoading = false
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    runCatching { sessionManager.cookieManagerFor(agentId).flush() }
+                                }
+                            }
+                            webViewRef = this
+                            loadUrl(targetUrl)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}

@@ -118,7 +118,14 @@ object AppModule {
         promptBuilder: PromptBuilder,
         workingTracker: WorkingTracker,
         skillDao: SkillDao,
-    ): AgentDispatch = AgentDispatch(registry, promptBuilder, workingTracker, skillDao)
+        adapterFactory: AdapterFactory,
+    ): AgentDispatch = AgentDispatch(
+        registry = registry,
+        promptBuilder = promptBuilder,
+        workingTracker = workingTracker,
+        skillDao = skillDao,
+        ensureAdapter = { agentId -> adapterFactory.ensureAdapter(agentId) },
+    )
 
     @Provides
     @Singleton

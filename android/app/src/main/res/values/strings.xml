@@ -35,5 +35,5 @@
     <string name="settings_app_lock_blurb">The App Lock toggle lives on the Session screen — it is not duplicated here.</string>
     <string name="settings_open_session">Open Session</string>
     <string name="settings_about">About</string>
-    <string name="settings_about_version">Agent Workspace v1.2.3</string>
+    <string name="settings_about_version">Agent Workspace v1.4.0</string>
 </resources>

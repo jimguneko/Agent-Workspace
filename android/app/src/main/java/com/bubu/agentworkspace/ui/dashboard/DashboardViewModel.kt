@@ -1,10 +1,10 @@
 package com.bubu.agentworkspace.ui.dashboard
 
-import com.bubu.agentworkspace.ui.settings.AppLanguage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bubu.agentworkspace.ai.adapter.AdapterFactory
 import com.bubu.agentworkspace.ai.adapter.UsageRecorder
+import com.bubu.agentworkspace.ai.webview.WebViewSessionManager
 import com.bubu.agentworkspace.data.local.SeedDataInitializer
 import com.bubu.agentworkspace.data.local.dao.AgentDao
 import com.bubu.agentworkspace.data.local.dao.AuditLogDao
@@ -17,10 +17,12 @@ import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.BroadcastDeliveryReport
 import com.bubu.agentworkspace.domain.model.Provider
 import com.bubu.agentworkspace.domain.model.Role
+import com.bubu.agentworkspace.domain.model.WebSessionStatus
 import com.bubu.agentworkspace.domain.usecase.BroadcastUseCase
 import com.bubu.agentworkspace.domain.usecase.SmartSwitchUseCase
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
 import com.bubu.agentworkspace.security.ApiKeyStore
+import com.bubu.agentworkspace.ui.settings.AppLanguage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -28,7 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -45,16 +47,27 @@ class DashboardViewModel @Inject constructor(
     private val adapterFactory: AdapterFactory,
     private val broadcastUseCase: BroadcastUseCase,
     private val seedDataInitializer: SeedDataInitializer,
+    val webViewSessionManager: WebViewSessionManager,
 ) : ViewModel() {
 
     companion object {
         const val MAX_AGENTS = 20
     }
 
-    /** Agents from Room, mapped to the domain model (with live Keystore key presence). */
-    val agents: StateFlow<List<Agent>> = agentDao.allAgents()
-        .map { entities -> entities.map { it.toDomainAgent(apiKeyStore.hasApiKey(it.id)) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Agents from Room, mapped to domain model with live Keystore key & WebView session state. */
+    val agents: StateFlow<List<Agent>> = combine(
+        agentDao.allAgents(),
+        webViewSessionManager.sessions,
+    ) { entities, webSessions ->
+        entities.map { entity ->
+            val session = webSessions[entity.id] ?: webViewSessionManager.sessionFor(entity.id, entity.webhookUrl)
+            entity.toDomainAgent(
+                hasKey = apiKeyStore.hasApiKey(entity.id),
+                webStatus = session.effectiveStatus,
+                webPaused = session.isPaused,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Agent ids currently inside an adapter call (v1.2 item 8: Working badge). */
     val workingAgentIds: StateFlow<Set<String>> = workingTracker.working
@@ -65,21 +78,12 @@ class DashboardViewModel @Inject constructor(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    /**
-     * Smart Switch pick (v1.2 item 6): the agent id with the most
-     * remaining quota, or null when no pick was made (yet). The card
-     * of the picked agent shows a "Smart pick" badge. The pick is a
-     * suggestion for the next task — it changes no quota or status.
-     */
+    private val _webLoginTarget = MutableStateFlow<Agent?>(null)
+    val webLoginTarget: StateFlow<Agent?> = _webLoginTarget.asStateFlow()
+
     private val _smartPickId = MutableStateFlow<String?>(null)
     val smartPickId: StateFlow<String?> = _smartPickId.asStateFlow()
 
-    /**
-     * Smart Switch: select the agent with the highest remaining quota
-     * (SmartSwitchUseCase rule — unlimited beats finite, ties break by
-     * most recent last seen). When no agent has any quota data, the
-     * message says so instead of picking one at random.
-     */
     fun smartSwitch() {
         when (val pick = SmartSwitchUseCase.pickBest(agents.value)) {
             is SmartSwitchUseCase.Pick.AgentPick -> {
@@ -125,9 +129,61 @@ class DashboardViewModel @Inject constructor(
         _broadcastReport.value = null
     }
 
+    fun openWebLogin(agent: Agent) {
+        _webLoginTarget.value = agent
+    }
+
+    fun dismissWebLogin() {
+        _webLoginTarget.value = null
+    }
+
+    fun saveWebLogin(agent: Agent, currentLoadedUrl: String?) {
+        viewModelScope.launch {
+            val targetUrl = webViewSessionManager.normalizeUrl(agent.webhookUrl)
+            val hadCookies = webViewSessionManager.completeInteractiveLogin(
+                agentId = agent.id,
+                targetUrl = targetUrl,
+                currentLoadedUrl = currentLoadedUrl,
+            )
+            val now = System.currentTimeMillis()
+            agentDao.updateStatus(agent.id, AgentStatus.IDLE.name)
+            agentDao.updateLastSeen(agent.id, now)
+            agentDao.byId(agent.id)?.let { adapterFactory.registerForEntity(it) }
+            recordAudit(
+                agent.id,
+                agent.name,
+                "agent.web_login",
+                "Sesi WebView terisolasi ${agent.name} disimpan (cookies=${if (hadCookies) "yes" else "storage"})",
+            )
+            _webLoginTarget.value = null
+            _message.value = AppLanguage.t(
+                "✅ Sesi Web ${agent.name} aktif & terisolasi (Logged In)",
+                "✅ Web session for ${agent.name} saved & isolated (Logged In)",
+            )
+        }
+    }
+
+    fun toggleWebPause(agent: Agent) {
+        viewModelScope.launch {
+            val nextPaused = !agent.isWebPaused
+            webViewSessionManager.setPaused(agent.id, nextPaused)
+            recordAudit(
+                agent.id,
+                agent.name,
+                if (nextPaused) "agent.web_paused" else "agent.web_resumed",
+                if (nextPaused) "Adapter WebView ${agent.name} dijeda" else "Adapter WebView ${agent.name} dilanjutkan",
+            )
+            _message.value = if (nextPaused) {
+                AppLanguage.t("⏸ Adapter Web ${agent.name} dijeda", "⏸ Web adapter for ${agent.name} paused")
+            } else {
+                AppLanguage.t("▶️ Adapter Web ${agent.name} dilanjutkan", "▶️ Web adapter for ${agent.name} resumed")
+            }
+        }
+    }
+
     fun defaultModelFor(provider: Provider): String = adapterFactory.defaultModelFor(provider)
 
-    /** Register a new AI agent across any of the 5 providers. */
+    /** Register a new AI agent across Text LLM, WebView Automation, or Media AI providers. */
     fun addAgent(
         name: String,
         emailOrId: String,
@@ -139,6 +195,7 @@ class DashboardViewModel @Inject constructor(
         webhookUrl: String = "",
         isModerator: Boolean = false,
         canSelfApprove: Boolean = false,
+        openLoginNow: Boolean = false,
     ) {
         val trimmedName = name.trim()
         val trimmedId = emailOrId.trim()
@@ -153,7 +210,12 @@ class DashboardViewModel @Inject constructor(
             }
             val agentId = UUID.randomUUID().toString()
             val cleanKey = apiKey.trim()
-            val hasValidKey = cleanKey.isNotEmpty() && apiKeyStore.saveApiKey(agentId, cleanKey)
+            val isWeb = provider.isWebBased
+            val hasValidKey = !isWeb && cleanKey.isNotEmpty() && apiKeyStore.saveApiKey(agentId, cleanKey)
+            val effectiveWebhook = when {
+                isWeb -> webViewSessionManager.normalizeUrl(webhookUrl)
+                else -> webhookUrl.trim().ifEmpty { null }
+            }
             val entity = AgentEntity(
                 id = agentId,
                 name = trimmedName,
@@ -162,21 +224,33 @@ class DashboardViewModel @Inject constructor(
                 status = if (hasValidKey) AgentStatus.IDLE.name else AgentStatus.OFFLINE.name,
                 lastSeenAtMillis = if (hasValidKey) System.currentTimeMillis() else null,
                 canSelfApprove = canSelfApprove,
-                webhookUrl = webhookUrl.trim().ifEmpty { null },
+                webhookUrl = effectiveWebhook,
                 rolePrompt = rolePrompt.trim(),
                 modelName = modelName.trim(),
                 proxyUrl = proxyUrl.trim().ifEmpty { null },
                 isModerator = isModerator,
             )
             agentDao.insert(entity)
-            if (hasValidKey) {
-                adapterFactory.registerForEntity(entity, cleanKey)
-            }
-            recordAudit(agentId, trimmedName, "agent.added", "Agen $trimmedName ($provider) ditambahkan${if (hasValidKey) " + API key aktif" else ""}")
-            _message.value = when {
-                cleanKey.isEmpty() -> AppLanguage.t("Agen $trimmedName ditambahkan (API key belum diisi — isi lewat tombol Edit)", "Agent $trimmedName added (no API key yet — add it via Edit)")
-                hasValidKey -> AppLanguage.t("Agen $trimmedName siap digunakan ($provider adapter aktif)", "Agent $trimmedName is ready ($provider adapter active)")
-                else -> AppLanguage.t("Agen $trimmedName ditambahkan, tetapi API key gagal disimpan ke Keystore", "Agent $trimmedName added, but the API key could not be saved to the Keystore")
+            if (isWeb) {
+                adapterFactory.registerForEntity(entity)
+                recordAudit(agentId, trimmedName, "agent.added", "Agen Web $trimmedName ($provider) ditambahkan")
+                _message.value = AppLanguage.t(
+                    "Agen Web $trimmedName ditambahkan — silakan Login / Authenticate untuk menyimpan sesi terisolasi",
+                    "Web agent $trimmedName added — tap Login / Authenticate to save its isolated session",
+                )
+                if (openLoginNow) {
+                    _webLoginTarget.value = entity.toDomainAgent(hasKey = false)
+                }
+            } else {
+                if (hasValidKey) {
+                    adapterFactory.registerForEntity(entity, cleanKey)
+                }
+                recordAudit(agentId, trimmedName, "agent.added", "Agen $trimmedName ($provider) ditambahkan${if (hasValidKey) " + API key aktif" else ""}")
+                _message.value = when {
+                    cleanKey.isEmpty() -> AppLanguage.t("Agen $trimmedName ditambahkan (API key belum diisi — isi lewat tombol Edit)", "Agent $trimmedName added (no API key yet — add it via Edit)")
+                    hasValidKey -> AppLanguage.t("Agen $trimmedName siap digunakan ($provider adapter aktif)", "Agent $trimmedName is ready ($provider adapter active)")
+                    else -> AppLanguage.t("Agen $trimmedName ditambahkan, tetapi API key gagal disimpan ke Keystore", "Agent $trimmedName added, but the API key could not be saved to the Keystore")
+                }
             }
         }
     }
@@ -194,6 +268,7 @@ class DashboardViewModel @Inject constructor(
         webhookUrl: String,
         isModerator: Boolean,
         canSelfApprove: Boolean,
+        openLoginNow: Boolean = false,
     ) {
         val trimmedName = name.trim()
         val trimmedId = emailOrId.trim()
@@ -203,45 +278,67 @@ class DashboardViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val old = agentDao.byId(existingId) ?: return@launch
+            val isWeb = provider.isWebBased
             val cleanNewKey = newApiKey.trim()
-            if (cleanNewKey.isNotEmpty()) {
+            if (!isWeb && cleanNewKey.isNotEmpty()) {
                 apiKeyStore.saveApiKey(existingId, cleanNewKey)
             }
-            val effectiveKey = apiKeyStore.loadApiKey(existingId)
+            val effectiveKey = if (isWeb) null else apiKeyStore.loadApiKey(existingId)
+            val webSession = webViewSessionManager.sessionFor(existingId, webhookUrl)
+            val isReady = if (isWeb) webSession.status == WebSessionStatus.LOGGED_IN else effectiveKey != null
+            val effectiveWebhook = if (isWeb) {
+                webViewSessionManager.normalizeUrl(webhookUrl)
+            } else {
+                webhookUrl.trim().ifEmpty { null }
+            }
             val updated = old.copy(
                 name = trimmedName,
                 emailOrId = trimmedId,
                 provider = provider.name,
-                status = if (effectiveKey != null) AgentStatus.IDLE.name else AgentStatus.OFFLINE.name,
-                lastSeenAtMillis = if (effectiveKey != null) System.currentTimeMillis() else old.lastSeenAtMillis,
+                status = if (isReady) AgentStatus.IDLE.name else AgentStatus.OFFLINE.name,
+                lastSeenAtMillis = if (isReady) System.currentTimeMillis() else old.lastSeenAtMillis,
                 rolePrompt = rolePrompt.trim(),
                 modelName = modelName.trim(),
                 proxyUrl = proxyUrl.trim().ifEmpty { null },
-                webhookUrl = webhookUrl.trim().ifEmpty { null },
+                webhookUrl = effectiveWebhook,
                 isModerator = isModerator,
                 canSelfApprove = canSelfApprove,
             )
             agentDao.insert(updated)
-            if (effectiveKey != null) {
+            if (isWeb) {
+                adapterFactory.registerForEntity(updated)
+                if (openLoginNow) {
+                    _webLoginTarget.value = updated.toDomainAgent(
+                        hasKey = false,
+                        webStatus = webSession.effectiveStatus,
+                        webPaused = webSession.isPaused,
+                    )
+                }
+            } else if (effectiveKey != null) {
                 adapterFactory.registerForEntity(updated, effectiveKey)
             } else {
                 adapterRegistry.unregister(existingId)
             }
             recordAudit(existingId, trimmedName, "agent.updated", "Konfigurasi agen $trimmedName ($provider) diperbarui")
-            _message.value = if (effectiveKey != null) {
-                AppLanguage.t("Agen $trimmedName diperbarui ($provider adapter aktif)", "Agent $trimmedName updated ($provider adapter active)")
-            } else {
-                AppLanguage.t("Agen $trimmedName diperbarui (API key belum diisi)", "Agent $trimmedName updated (no API key yet)")
+            _message.value = when {
+                isWeb && isReady -> AppLanguage.t("Agen Web $trimmedName diperbarui (Logged In)", "Web agent $trimmedName updated (Logged In)")
+                isWeb -> AppLanguage.t("Agen Web $trimmedName diperbarui — tap Login Web untuk autentikasi", "Web agent $trimmedName updated — tap Web Login to authenticate")
+                effectiveKey != null -> AppLanguage.t("Agen $trimmedName diperbarui ($provider adapter aktif)", "Agent $trimmedName updated ($provider adapter active)")
+                else -> AppLanguage.t("Agen $trimmedName diperbarui (API key belum diisi)", "Agent $trimmedName updated (no API key yet)")
             }
         }
     }
 
-    /** Lightweight API key + network liveness check without consuming chat tokens. */
+    /** Lightweight API key / WebView session liveness check without consuming chat tokens. */
     fun pingAgent(agent: Agent) {
         viewModelScope.launch {
             val adapter = adapterFactory.ensureAdapter(agent.id)
             if (adapter == null) {
-                _message.value = "${agent.name}: belum ada API key — tap Edit untuk mengisi"
+                _message.value = if (agent.provider.isWebBased) {
+                    AppLanguage.t("${agent.name}: belum login sesi web — tap Login Web", "${agent.name}: web session not logged in — tap Web Login")
+                } else {
+                    AppLanguage.t("${agent.name}: belum ada API key — tap Edit untuk mengisi", "${agent.name}: no API key yet — tap Edit to add one")
+                }
                 return@launch
             }
             _message.value = AppLanguage.t("Mengecek koneksi ${agent.name} (${agent.provider})…", "Checking connection ${agent.name} (${agent.provider})…")
@@ -251,34 +348,44 @@ class DashboardViewModel @Inject constructor(
                 agentDao.updateLastSeen(agent.id, now)
                 agentDao.updateStatus(agent.id, AgentStatus.IDLE.name)
                 recordAudit(agent.id, agent.name, "agent.ping_ok", "Ping koneksi ${agent.name} sukses")
-                _message.value = "✅ ${agent.name} (${agent.provider}) online & API key valid"
+                _message.value = if (agent.provider.isWebBased) {
+                    AppLanguage.t("✅ ${agent.name} (Muse Web) sesi aktif & terisolasi", "✅ ${agent.name} (Muse Web) isolated session active")
+                } else {
+                    "✅ ${agent.name} (${agent.provider}) online & API key valid"
+                }
             } else {
                 agentDao.updateStatus(agent.id, AgentStatus.ERROR.name)
                 recordAudit(agent.id, agent.name, "agent.ping_failed", "Ping koneksi ${agent.name} gagal")
-                _message.value = "❌ ${agent.name}: koneksi gagal atau API key ditolak"
+                _message.value = if (agent.provider.isWebBased) {
+                    AppLanguage.t("⚠️ ${agent.name}: sesi web belum login / berakhir / dijeda", "⚠️ ${agent.name}: web session not logged in, expired, or paused")
+                } else {
+                    "❌ ${agent.name}: koneksi gagal atau API key ditolak"
+                }
             }
         }
     }
 
-    /** Logout session: clear in-memory adapter + delete Keystore API key, keep agent row. */
+    /** Logout session: clear in-memory adapter + delete Keystore API key & WebView cookies, keep agent row. */
     fun logoutAgent(agent: Agent) {
         viewModelScope.launch {
             adapterRegistry.unregister(agent.id)
             apiKeyStore.deleteApiKey(agent.id)
+            webViewSessionManager.clearAccountSession(agent.id, removeMetadata = false)
             agentDao.updateStatus(agent.id, AgentStatus.OFFLINE.name)
-            recordAudit(agent.id, agent.name, "agent.logout", "Sesi & API key ${agent.name} dihapus dari Keystore")
-            _message.value = AppLanguage.t("Sesi ${agent.name} di-logout (API key dihapus dari Keystore)", "Session for ${agent.name} logged out (API key removed from Keystore)")
+            recordAudit(agent.id, agent.name, "agent.logout", "Sesi, cookie WebView & API key ${agent.name} dihapus")
+            _message.value = AppLanguage.t("Sesi ${agent.name} di-logout (kredensial & cookie dibersihkan)", "Session for ${agent.name} logged out (credentials & cookies cleared)")
         }
     }
 
-    /** Delete the agent row AND its live adapter + stored API key. */
+    /** Delete the agent row AND its live adapter + stored API key + isolated WebView profile. */
     fun deleteAgent(agent: Agent) {
         viewModelScope.launch {
             adapterRegistry.unregister(agent.id)
             apiKeyStore.deleteApiKey(agent.id)
+            webViewSessionManager.clearAccountSession(agent.id, removeMetadata = true)
             agentDao.byId(agent.id)?.let { agentDao.delete(it) }
             recordAudit(agent.id, agent.name, "agent.deleted", "Agen ${agent.name} dihapus")
-            _message.value = AppLanguage.t("Agen ${agent.name} dihapus", "Agent ${agent.name} deleted")
+            _message.value = AppLanguage.t("Agen ${agent.name} dihapus beserta profil sesinya", "Agent ${agent.name} and its isolated session profile deleted")
         }
     }
 
@@ -315,7 +422,11 @@ class DashboardViewModel @Inject constructor(
         )
     }
 
-    private fun AgentEntity.toDomainAgent(hasKey: Boolean): Agent =
+    private fun AgentEntity.toDomainAgent(
+        hasKey: Boolean,
+        webStatus: WebSessionStatus = WebSessionStatus.LOGIN_REQUIRED,
+        webPaused: Boolean = false,
+    ): Agent =
         Agent(
             id = id,
             name = name,
@@ -337,5 +448,7 @@ class DashboardViewModel @Inject constructor(
             canSelfApprove = canSelfApprove,
             webhookUrl = webhookUrl,
             hasApiKey = hasKey,
+            webSessionStatus = webStatus,
+            isWebPaused = webPaused,
         )
 }

@@ -59,6 +59,7 @@ class OrchestratorService : Service() {
     @Inject lateinit var adapterRegistry: AdapterRegistry
     @Inject lateinit var adapterFactory: AdapterFactory
     @Inject lateinit var agentDao: AgentDao
+    @Inject lateinit var webViewSessionManager: com.bubu.agentworkspace.ai.webview.WebViewSessionManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var heartbeatJob: Job? = null
@@ -88,6 +89,10 @@ class OrchestratorService : Service() {
     }
 
     private suspend fun runHeartbeatTick() {
+        if (::webViewSessionManager.isInitialized) {
+            // Phase 3 battery guard: evict any idle hidden WebViews > 2 min old.
+            runCatching { webViewSessionManager.trimIdleWebViews() }
+        }
         if (!::keepAliveUseCase.isInitialized || !::adapterRegistry.isInitialized) return
         val snapshot = adapterRegistry.adapters.entries.toList()
         for ((agentId, adapter) in snapshot) {
@@ -110,7 +115,7 @@ class OrchestratorService : Service() {
             CHANNEL_ID,
             "Agent Workspace orchestrator",
             NotificationManager.IMPORTANCE_LOW,
-        ).apply { description = "Keeps the local orchestrator and keep-alive heartbeats running." }
+        ).apply { description = "Keeps the local orchestrator, WebView sessions, and keep-alive heartbeats running." }
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
@@ -125,6 +130,11 @@ class OrchestratorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        if (::webViewSessionManager.isInitialized) {
+            CoroutineScope(Dispatchers.Main.immediate).launch {
+                runCatching { webViewSessionManager.releaseAllWebViews() }
+            }
+        }
         heartbeatJob?.cancel()
         scope.cancel()
         super.onDestroy()

@@ -14,14 +14,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api import broadcasts, collaboration, heartbeat, monitor, office, polls
+from app.api import auth, broadcasts, collaboration, heartbeat, monitor, office, polls
+from app.api.auth import verify_room_session_token
 from app.api.office import set_agent_token_verifier, set_event_emitter, set_session_factory
 from app.core import security
 from app.core.agent_tokens import verify_token
+from app.core.media_dispatch import MEDIA_PROVIDERS, dispatch_media_provider
 from app.models.base import Base
 # Import every model module so Base.metadata holds all tables before
 # create_all runs in the lifespan (core.py: users/agents/rooms).
-from app.models import broadcast, collaboration as collaboration_models, core, office as office_models, polls as polls_models, usage  # noqa: F401
+from app.models import auth as auth_models, broadcast, collaboration as collaboration_models, core, office as office_models, polls as polls_models, usage  # noqa: F401
+from app.models.auth import RoomSession
 from app.models.core import Agent
 from app.models.office import AgentToken, Message, Ticket
 from app.services import queue_worker
@@ -95,6 +98,19 @@ async def verify_bearer_token(token: str) -> dict | None:
             log.exception("agent token verification failed (fail-closed)")
             return None
         return None
+    if token.startswith("rs_"):
+        try:
+            async with _async_session_factory() as session:
+                rows = await session.execute(
+                    select(RoomSession).where(RoomSession.revoked_at.is_(None))
+                )
+                for row in rows.scalars().all():
+                    if verify_room_session_token(token, row.token_hash):
+                        return {"kind": "human", "id": str(row.user_id), "role": str(row.role)}
+        except Exception:
+            log.exception("room session token verification failed (fail-closed)")
+            return None
+        return None
     entry = _human_tokens().get(token)
     if isinstance(entry, dict) and entry.get("id") and entry.get("role"):
         return {"kind": "human", "id": str(entry["id"]), "role": str(entry["role"])}
@@ -107,8 +123,10 @@ async def _emit_event(event: str, payload: dict) -> None:
 
 
 async def _dispatch_llm(provider: str, prompt: str) -> tuple[str | None, str | None]:
-    """Server-side LLM call using environment keys (Remote Mode). Returns (reply, error)."""
+    """Server-side LLM & Media AI call using environment keys (Remote Mode). Returns (reply, error)."""
     prov = (provider or "OPENAI").upper()
+    if prov in MEDIA_PROVIDERS:
+        return await dispatch_media_provider(prov, prompt)
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
             if prov in ("OPENAI", "DEEPSEEK", "CUSTOM"):
@@ -222,7 +240,8 @@ async def lifespan(app: FastAPI):
         await _async_engine.dispose()
 
 
-app = FastAPI(title="Agent Workspace", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Agent Workspace", version="1.4.0", lifespan=lifespan)
+app.include_router(auth.router)
 app.include_router(broadcasts.router)
 app.include_router(monitor.router)
 app.include_router(heartbeat.router)
@@ -234,9 +253,8 @@ office.register_office_routers(app)
 set_session_factory(_async_session_factory)
 set_agent_token_verifier(verify_bearer_token)
 set_event_emitter(_emit_event)
-# Collaboration router seam (v1.2, Group B item 5): same session factory.
+auth.set_session_factory(_async_session_factory)
 collaboration.set_session_factory(_async_session_factory)
-# Polls router seam (v1.2, Group B item 11): same session factory.
 polls.set_session_factory(_async_session_factory)
 security.set_token_verifier(verify_bearer_token)
 ws_hub.set_ws_token_verifier(verify_bearer_token)

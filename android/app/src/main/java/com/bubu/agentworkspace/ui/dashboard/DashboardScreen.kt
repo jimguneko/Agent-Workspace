@@ -52,18 +52,20 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.domain.model.WebSessionStatus
 import com.bubu.agentworkspace.ui.broadcast.BroadcastDeliveryReportDialog
 import com.bubu.agentworkspace.ui.broadcast.BroadcastDialog
 import com.bubu.agentworkspace.ui.common.AvatarImage
 import com.bubu.agentworkspace.ui.monitor.quotaResetCountdown
 import com.bubu.agentworkspace.ui.wallpaper.LocalDialogAlpha
 import com.bubu.agentworkspace.ui.wallpaper.translucentCardColors
+import com.bubu.agentworkspace.ui.webview.WebLoginDialog
 import kotlinx.coroutines.delay
 
 /**
  * Agent Management Dashboard (spec §4A): slot limit (20), Add/Edit Account
- * with Keystore API key + role + model + proxy, Ping test, Broadcast trigger,
- * Logout Session, and responsive phone-friendly card layout.
+ * with Keystore API key / Isolated WebView Login / Phase 4 Media AI polling,
+ * Ping test, Broadcast trigger, Logout Session, and responsive card layout.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +81,7 @@ fun DashboardScreen(
     val smartPickId by viewModel.smartPickId.collectAsState()
     val pendingCount by viewModel.pendingCount.collectAsState()
     val message by viewModel.message.collectAsState()
+    val webLoginTarget by viewModel.webLoginTarget.collectAsState()
     // Quota reset countdown (v1.2 item 6): ticks once a minute so the
     // "resets in …" text stays live; "—" when no reset is set.
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -200,6 +203,8 @@ fun DashboardScreen(
                     viewModel.logoutAgent(agent)
                     onLogoutAgent(agent.id)
                 },
+                onWebLogin = { viewModel.openWebLogin(agent) },
+                onToggleWebPause = { viewModel.toggleWebPause(agent) },
             )
         }
         if (agents.isEmpty()) {
@@ -233,6 +238,7 @@ fun DashboardScreen(
                     webhookUrl = form.webhookUrl,
                     isModerator = form.isModerator,
                     canSelfApprove = form.canSelfApprove,
+                    openLoginNow = form.openLoginNow,
                 )
                 showAdd = false
             },
@@ -259,9 +265,22 @@ fun DashboardScreen(
                     webhookUrl = form.webhookUrl,
                     isModerator = form.isModerator,
                     canSelfApprove = form.canSelfApprove,
+                    openLoginNow = form.openLoginNow,
                 )
                 agentToEdit = null
             },
+        )
+    }
+
+    webLoginTarget?.let { loginAgent ->
+        WebLoginDialog(
+            agentId = loginAgent.id,
+            agentName = loginAgent.name,
+            initialUrl = loginAgent.webhookUrl ?: Provider.MUSE_WEB.defaultEndpoint(),
+            sessionManager = viewModel.webViewSessionManager,
+            isIndonesian = isIndonesian,
+            onLoginSaved = { currentUrl -> viewModel.saveWebLogin(loginAgent, currentUrl) },
+            onDismiss = { viewModel.dismissWebLogin() },
         )
     }
 
@@ -291,7 +310,7 @@ fun DashboardScreen(
             onDismissRequest = { agentToDelete = null },
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = LocalDialogAlpha.current),
             title = { Text(if (isIndonesian) "Hapus ${agent.name}?" else "Delete ${agent.name}?") },
-            text = { Text(if (isIndonesian) "Ini menghapus agen, sesinya, dan entri Keystore-nya. Tindakan ini tidak dapat dibatalkan." else "This removes the agent, its session and its Keystore entry. This cannot be undone.") },
+            text = { Text(if (isIndonesian) "Ini menghapus agen, profil sesi WebView-nya, dan entri Keystore-nya. Tindakan ini tidak dapat dibatalkan." else "This removes the agent, its isolated WebView profile, and its Keystore entry. This cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = { viewModel.deleteAgent(agent); agentToDelete = null }) { Text(if (isIndonesian) "Hapus" else "Delete") }
             },
@@ -314,9 +333,9 @@ private fun AgentCard(
     onPing: () -> Unit,
     onDelete: () -> Unit,
     onLogout: () -> Unit,
+    onWebLogin: () -> Unit = {},
+    onToggleWebPause: () -> Unit = {},
 ) {
-    // Pulsing "Working" badge (v1.2 item 8): set while an adapter call
-    // for this agent is in flight (WorkingTracker).
     val pulse = rememberInfiniteTransition(label = "working-pulse")
     val pulseAlpha by pulse.animateFloat(
         initialValue = 0.35f,
@@ -359,19 +378,28 @@ private fun AgentCard(
                     if (agent.rolePrompt.isNotBlank()) {
                         Text(agent.rolePrompt, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                    val authBadge = when {
+                        agent.provider.isWebBased -> when (agent.webSessionStatus) {
+                            WebSessionStatus.LOGGED_IN -> if (isIndonesian) "🟢 Logged In (Sesi Terisolasi)" else "🟢 Logged In (Isolated)"
+                            WebSessionStatus.SESSION_EXPIRED -> if (isIndonesian) "🔴 Session Expired" else "🔴 Session Expired"
+                            WebSessionStatus.PAUSED -> if (isIndonesian) "⏸ Dijeda" else "⏸ Paused"
+                            WebSessionStatus.LOGIN_REQUIRED -> if (isIndonesian) "⚪ Perlu Login Web" else "⚪ Login Required"
+                        }
+                        agent.hasApiKey -> if (isIndonesian) "🔑 Kunci siap" else "🔑 Key ready"
+                        else -> if (isIndonesian) "⚠️ Tidak ada API key" else "⚠️ No API key"
+                    }
+                    val modeExtra = when {
+                        agent.provider.isMediaProvider -> if (isIndonesian) " • 🎬 Media Polling" else " • 🎬 Media Polling"
+                        else -> ""
+                    }
                     Text(
-                        "${agent.provider} • ${agent.status} • " +
-                            (if (agent.hasApiKey) { if (isIndonesian) "🔑 Kunci siap" else "🔑 Key ready" } else { if (isIndonesian) "⚠️ Tidak ada API key" else "⚠️ No API key" }) +
+                        "${agent.provider.displayLabel(isIndonesian)} • ${agent.status} • $authBadge" +
+                            modeExtra +
                             (agent.proxyUrl?.let { " • Proxy" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
-            // Compact quota progress bar (v1.2 item 6): used/limit +
-            // percent, live reset countdown, "—" when no reset is set.
-            // A bar only renders when a limit is set; an agent with no
-            // limit shows its used count (unlimited) or "—" when it has
-            // no quota data at all — never a fake bar.
             val resetText = quotaResetCountdown(agent.quotaResetsAtMillis, nowMillis, isIndonesian)
                 ?.let { " • $it" } ?: " • reset: —"
             val limit = agent.quotaLimit
@@ -396,16 +424,60 @@ private fun AgentCard(
                 Text(if (isIndonesian) "Kuota: —" else "Quota: —", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(8.dp))
-            // Two compact rows so narrow phone screens never clip buttons.
+            if (agent.provider.isWebBased) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = onWebLogin,
+                        modifier = Modifier.weight(1.3f).heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            if (agent.webSessionStatus == WebSessionStatus.LOGGED_IN) {
+                                if (isIndonesian) "Buka / Re-Login" else "Open / Re-Login"
+                            } else {
+                                if (isIndonesian) "Login / Auth" else "Login / Auth"
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onToggleWebPause,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            if (agent.isWebPaused) {
+                                if (isIndonesian) "Lanjutkan" else "Resume"
+                            } else {
+                                if (isIndonesian) "Jeda" else "Pause"
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Detail", maxLines = 1) }
-                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (isIndonesian) "Edit / Kunci" else "Edit / Key", maxLines = 1) }
+                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text(
+                        if (agent.provider.isWebBased) "Edit" else if (isIndonesian) "Edit / Kunci" else "Edit / Key",
+                        maxLines = 1,
+                    )
+                }
                 OutlinedButton(onClick = onPing, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Ping", maxLines = 1) }
             }
             Spacer(Modifier.height(4.dp))
+            val canLogout = agent.hasApiKey ||
+                (agent.provider.isWebBased && agent.webSessionStatus != WebSessionStatus.LOGIN_REQUIRED)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onLogout, enabled = agent.hasApiKey, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text(if (isIndonesian) "Logout Kunci" else "Logout Key", maxLines = 1)
+                OutlinedButton(onClick = onLogout, enabled = canLogout, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text(
+                        if (agent.provider.isWebBased) {
+                            if (isIndonesian) "Logout Sesi" else "Logout Session"
+                        } else {
+                            if (isIndonesian) "Logout Kunci" else "Logout Key"
+                        },
+                        maxLines = 1,
+                    )
                 }
                 OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Text(if (isIndonesian) "Hapus" else "Delete", maxLines = 1)
@@ -426,6 +498,7 @@ private data class AgentFormData(
     val webhookUrl: String,
     val isModerator: Boolean,
     val canSelfApprove: Boolean,
+    val openLoginNow: Boolean,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -448,6 +521,7 @@ private fun AgentFormDialog(
     var webhookUrl by remember { mutableStateOf(existing?.webhookUrl ?: "") }
     var isModerator by remember { mutableStateOf(existing?.isModerator ?: false) }
     var canSelfApprove by remember { mutableStateOf(existing?.canSelfApprove ?: false) }
+    var openLoginNow by remember(provider) { mutableStateOf(provider.isWebBased && existing?.webSessionStatus != WebSessionStatus.LOGGED_IN) }
     var expanded by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -475,40 +549,71 @@ private fun AgentFormDialog(
                 )
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
-                        value = provider.name,
+                        value = provider.displayLabel(isIndonesian),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text(if (isIndonesian) "Provider (kelima provider didukung)" else "Provider (all 5 supported)") },
+                        label = { Text(if (isIndonesian) "Provider (LLM, WebView, & Media AI)" else "Provider (LLM, WebView, & Media AI)") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         Provider.entries.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text("${p.name} (${if (isIndonesian) "bawaan" else "default"}: ${defaultModelFor(p)})") },
-                                onClick = { provider = p; expanded = false },
+                                text = { Text("${p.displayLabel(isIndonesian)} (${defaultModelFor(p)})") },
+                                onClick = {
+                                    provider = p
+                                    if (p.isWebBased && webhookUrl.isBlank()) {
+                                        webhookUrl = p.defaultEndpoint()
+                                    }
+                                    expanded = false
+                                },
                             )
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = {
+                if (provider.isWebBased) {
+                    OutlinedTextField(
+                        value = webhookUrl.ifBlank { Provider.MUSE_WEB.defaultEndpoint() },
+                        onValueChange = { webhookUrl = it },
+                        label = { Text(if (isIndonesian) "URL Web Chat (mis. https://muse.ai/chat)" else "Web Chat URL (e.g. https://muse.ai/chat)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = openLoginNow, onCheckedChange = { openLoginNow = it })
                         Text(
-                            if (existing?.hasApiKey == true) {
-                                if (isIndonesian) "API key baru (kosongkan jika tidak diganti)"
-                                else "New API key (leave blank to keep current)"
-                            } else {
-                                if (isIndonesian) "API key (disimpan di Android Keystore)"
-                                else "API key (stored in Android Keystore)"
-                            },
+                            if (isIndonesian) "Buka Login / Authenticate WebView setelah Simpan"
+                            else "Open WebView Login / Authenticate after Save",
+                            style = MaterialTheme.typography.bodySmall,
                         )
-                    },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    }
+                    Text(
+                        if (isIndonesian) "Sesi akun WebView ini diisolasi penuh (cookie & WebStorage terpisah dari akun lain)."
+                        else "This WebView account uses an isolated profile (cookies & WebStorage never mix with other accounts).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    val keyLabel = when {
+                        existing?.hasApiKey == true ->
+                            if (isIndonesian) "API key baru (kosongkan jika tidak diganti)"
+                            else "New API key (leave blank to keep current)"
+                        provider == Provider.KLING ->
+                            if (isIndonesian) "API key / accessKey:secretKey (Keystore)"
+                            else "API key or accessKey:secretKey (Keystore)"
+                        else ->
+                            if (isIndonesian) "API key (disimpan di Android Keystore)"
+                            else "API key (stored in Android Keystore)"
+                    }
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = { Text(keyLabel) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 OutlinedTextField(
                     value = rolePrompt,
                     onValueChange = { rolePrompt = it },
@@ -516,25 +621,43 @@ private fun AgentFormDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = modelName,
-                    onValueChange = { modelName = it },
-                    label = { Text(if (isIndonesian) "Model (kosong = ${defaultModelFor(provider)})" else "Model (empty = ${defaultModelFor(provider)})") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = proxyUrl,
-                    onValueChange = { proxyUrl = it },
-                    label = { Text(if (isIndonesian) "Proxy per akun (opsional, mis. http://host:8080)" else "Proxy per account (optional, e.g. http://host:8080)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (provider == Provider.CUSTOM) {
+                if (!provider.isWebBased) {
+                    val modelLabel = when (provider) {
+                        Provider.ELEVENLABS ->
+                            if (isIndonesian) "Voice/Model (kosong = ${defaultModelFor(provider)}, atau voiceId:modelId)"
+                            else "Voice/Model (empty = ${defaultModelFor(provider)}, or voiceId:modelId)"
+                        Provider.HEYGEN ->
+                            if (isIndonesian) "Avatar/Voice (kosong = ${defaultModelFor(provider)}, atau avatarId|voiceId)"
+                            else "Avatar/Voice (empty = ${defaultModelFor(provider)}, or avatarId|voiceId)"
+                        else ->
+                            if (isIndonesian) "Model (kosong = ${defaultModelFor(provider)})"
+                            else "Model (empty = ${defaultModelFor(provider)})"
+                    }
+                    OutlinedTextField(
+                        value = modelName,
+                        onValueChange = { modelName = it },
+                        label = { Text(modelLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = proxyUrl,
+                        onValueChange = { proxyUrl = it },
+                        label = { Text(if (isIndonesian) "Proxy per akun (opsional, http://user:pass@host:8080)" else "Proxy per account (optional, http://user:pass@host:8080)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (provider == Provider.CUSTOM || provider.isMediaProvider) {
                     OutlinedTextField(
                         value = webhookUrl,
                         onValueChange = { webhookUrl = it },
-                        label = { Text("Custom OpenAI Base URL (https://.../v1)") },
+                        label = {
+                            Text(
+                                if (isIndonesian) "Custom Base URL (kosong = ${provider.defaultEndpoint()})"
+                                else "Custom Base URL (empty = ${provider.defaultEndpoint()})",
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -547,11 +670,13 @@ private fun AgentFormDialog(
                     Checkbox(checked = canSelfApprove, onCheckedChange = { canSelfApprove = it })
                     Text(if (isIndonesian) "Izinkan persetujuan sendiri (override 4 mata)" else "Allow self-approve (4-eyes override)", style = MaterialTheme.typography.bodySmall)
                 }
-                Text(
-                    if (isIndonesian) "API key dienkripsi AES-256/GCM di Android Keystore — tidak pernah masuk ke database Room atau log."
-                    else "The API key is encrypted with AES-256/GCM in the Android Keystore — it never enters the Room database or logs.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                if (!provider.isWebBased) {
+                    Text(
+                        if (isIndonesian) "API key dienkripsi AES-256/GCM di Android Keystore — tidak pernah masuk ke database Room atau log."
+                        else "The API key is encrypted with AES-256/GCM in the Android Keystore — it never enters the Room database or logs.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -569,6 +694,7 @@ private fun AgentFormDialog(
                             webhookUrl = webhookUrl,
                             isModerator = isModerator,
                             canSelfApprove = canSelfApprove,
+                            openLoginNow = openLoginNow,
                         ),
                     )
                 },

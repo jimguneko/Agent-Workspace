@@ -196,33 +196,47 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Solo / Remote Mode (Tailscale + Room ID + 4-digit PIN)
+        // 2. Solo / Remote (Tailscale) / Custom Server Mode (spec 1.txt §2)
         item {
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (isId) "Mode Workspace (Solo / Remote)" else "Workspace Mode",
+                        if (isId) "Mode Workspace (Solo / Remote / Custom)" else "Workspace Mode (Solo / Remote / Custom)",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = mode == "SOLO",
                             onClick = { mode = "SOLO" },
-                            label = { Text("Solo Mode", maxLines = 1) },
+                            label = { Text("Solo", maxLines = 1) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = mode == "REMOTE",
                             onClick = { mode = "REMOTE" },
-                            label = { Text("Remote (Tailscale)", maxLines = 1) },
+                            label = { Text("Tailscale", maxLines = 1) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = mode == "CUSTOM",
+                            onClick = { mode = "CUSTOM" },
+                            label = { Text("Custom URL", maxLines = 1) },
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    if (mode == "REMOTE") {
+                    if (mode == "REMOTE" || mode == "CUSTOM") {
                         OutlinedTextField(
                             value = serverUrl,
                             onValueChange = { serverUrl = it },
-                            label = { Text("FastAPI Server URL (Tailscale)") },
+                            label = {
+                                Text(
+                                    if (mode == "CUSTOM") {
+                                        if (isId) "Custom Server Base URL (https://...)" else "Custom Server Base URL (https://...)"
+                                    } else {
+                                        "FastAPI Server URL (Tailscale)"
+                                    },
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -258,14 +272,26 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text(if (isId) "Simpan Remote" else "Save Remote")
+                                Text(if (isId) "Simpan" else "Save", maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = { viewModel.testRemoteConnection(serverUrl) },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Test /health")
+                                Text("Test /health", maxLines = 1)
                             }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.joinRemoteRoom(serverUrl, roomId, roomPin)
+                                roomPin = ""
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (isId) "Gabung Room dengan PIN (Argon2)" else "Join Room with PIN (Argon2)",
+                                maxLines = 1,
+                            )
                         }
                     } else {
                         Text(

@@ -70,4 +70,12 @@ fun providerAvatarColor(provider: Provider): Color = when (provider) {
     Provider.GEMINI -> Color(0xFF2B5FD9)
     Provider.DEEPSEEK -> Color(0xFF5B4CAD)
     Provider.CUSTOM -> Color(0xFF616161)
+    Provider.MUSE_WEB -> Color(0xFFC2185B)
+    Provider.SUNO -> Color(0xFFE65100)
+    Provider.ELEVENLABS -> Color(0xFF37474F)
+    Provider.LEONARDO -> Color(0xFF7B1FA2)
+    Provider.RUNWAY -> Color(0xFF00838F)
+    Provider.KLING -> Color(0xFF1565C0)
+    Provider.LUMA -> Color(0xFF2E7D32)
+    Provider.HEYGEN -> Color(0xFFAD1457)
 }

@@ -16,8 +16,8 @@ android {
         applicationId = "com.bubu.agentworkspace"
         minSdk = 31
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.2.3"
+        versionCode = 7
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -25,33 +25,34 @@ android {
         }
     }
 
+    val customDebugKeystore = System.getenv("DEBUG_KEYSTORE_PATH")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { file(it) }
+        ?.takeIf { it.exists() && it.length() > 0L }
+    val customDebugStorePass = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+        ?.takeIf { it.isNotBlank() }
+
     signingConfigs {
-        // NOTE: AGP sudah membuat SigningConfig "debug" bawaan — jadi di sini
-        // memakai getByName (mengubah yang ada), BUKAN create (akan error
-        // "Cannot add a SigningConfig with name 'debug'... already exists").
-        getByName("debug") {
-            // Kunci debug TETAP (Master, 11 Des 2026): satu keystore untuk
-            // semua build CI, disimpan di GitHub Secrets — supaya APK debug
-            // bisa update langsung tanpa uninstall. BUKAN kunci release
-            // (docs/06): release tetap terpisah dan belum dibuat.
-            // Dipakai hanya bila env DEBUG_KEYSTORE_PATH diisi (oleh CI);
-            // build lokal tanpa env tetap memakai debug key bawaan AGP.
-            storeFile = System.getenv("DEBUG_KEYSTORE_PATH")?.let { file(it) }
-            storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("DEBUG_KEY_ALIAS")
-            keyPassword = System.getenv("DEBUG_KEY_PASSWORD")
-            storeType = "pkcs12"
+        // NOTE: hanya ubah SigningConfig "debug" bawaan AGP bila file keystore
+        // custom benar-benar ada (> 0 byte) dan password tersedia. Bila kosong
+        // (fork / PR / build lokal), debug key bawaan AGP tetap utuh.
+        if (customDebugKeystore != null && customDebugStorePass != null) {
+            getByName("debug") {
+                storeFile = customDebugKeystore
+                storePassword = customDebugStorePass
+                keyAlias = System.getenv("DEBUG_KEY_ALIAS")
+                keyPassword = System.getenv("DEBUG_KEY_PASSWORD")
+                storeType = "pkcs12"
+            }
         }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            if (!System.getenv("DEBUG_KEYSTORE_PATH").isNullOrBlank()) {
+            if (customDebugKeystore != null && customDebugStorePass != null) {
                 signingConfig = signingConfigs.getByName("debug")
             }
-            // Debug pakai debug key bawaan bila env di atas kosong.
-            // Yang wajib sama selamanya hanya key RELEASE.
         }
         release {
             isMinifyEnabled = false
@@ -113,6 +114,10 @@ dependencies {
     // App lock (docs/11): BiometricPrompt (fingerprint / face, with
     // device PIN-pattern-password fallback via DEVICE_CREDENTIAL).
     implementation("androidx.biometric:biometric:1.1.0")
+
+    // Phase 3 Multi-Account WebView Automation: ProfileStore + WebViewCompat
+    // per-agent isolated cookies, WebStorage, and cache directories.
+    implementation("androidx.webkit:webkit:1.12.1")
 
     // Room (Solo Mode — SQLite lokal)
     implementation("androidx.room:room-runtime:2.6.1")

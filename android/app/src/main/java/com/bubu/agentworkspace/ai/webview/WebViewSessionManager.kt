@@ -1,0 +1,469 @@
+package com.bubu.agentworkspace.ai.webview
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.domain.model.WebSessionStatus
+import com.bubu.agentworkspace.security.ApiKeyStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Multi-Account WebView Session Isolation & Battery-Safe Lifecycle Manager (Phase 3 / 4.txt).
+ *
+ * Isolation strategy:
+ * 1. Primary (AndroidX WebKit MULTI_PROFILE): Each agent gets its own dedicated Chromium
+ *    profile (`aw_agent_<sanitizedId>`) via [ProfileStore] + [WebViewCompat.setProfile],
+ *    giving every account an isolated [CookieManager], [WebStorage] (localStorage / IndexedDB),
+ *    and disk cache simultaneously in the same process.
+ * 2. Fallback (older WebView engines without MULTI_PROFILE): Per-agent cookies are encrypted
+ *    with AES-256/GCM in [ApiKeyStore] (`webcookie_<agentId>`) and swapped atomically under
+ *    [fallbackCookieMutex] so Account A and Account B never share cookies.
+ *
+ * Battery lifecycle:
+ * - Headless WebViews are created lazily on [Dispatchers.Main], paused via `webView.onPause()`
+ *   immediately after each task, and destroyed after [IDLE_EVICT_MILLIS] of inactivity while
+ *   keeping the isolated profile cookies intact on disk.
+ */
+@Singleton
+class WebViewSessionManager @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val apiKeyStore: ApiKeyStore,
+) {
+    companion object {
+        const val IDLE_EVICT_MILLIS = 120_000L
+        private const val COOKIE_VAULT_PREFIX = "webcookie_"
+    }
+
+    data class WebAccountSession(
+        val agentId: String,
+        val status: WebSessionStatus = WebSessionStatus.LOGIN_REQUIRED,
+        val isPaused: Boolean = false,
+        val chatUrl: String = Provider.MUSE_WEB.defaultEndpoint(),
+        val lastVerifiedAtMillis: Long? = null,
+    ) {
+        val effectiveStatus: WebSessionStatus
+            get() = if (isPaused) WebSessionStatus.PAUSED else status
+    }
+
+    private class ManagedHeadlessEntry(
+        val webView: WebView,
+        val mutex: Mutex = Mutex(),
+        @Volatile var inUse: Boolean = false,
+        @Volatile var lastUsedAtMillis: Long = System.currentTimeMillis(),
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val headlessPool = ConcurrentHashMap<String, ManagedHeadlessEntry>()
+    private val perAgentLocks = ConcurrentHashMap<String, Mutex>()
+    val fallbackCookieMutex = Mutex()
+    private var idleCleanupJob: Job? = null
+
+    private val _sessions = MutableStateFlow<Map<String, WebAccountSession>>(emptyMap())
+    val sessions: StateFlow<Map<String, WebAccountSession>> = _sessions.asStateFlow()
+
+    init {
+        loadPersistedMetadata()
+    }
+
+    fun isMultiProfileSupported(): Boolean =
+        runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
+
+    fun profileNameFor(agentId: String): String {
+        val clean = agentId.replace(Regex("[^A-Za-z0-9_]"), "_").take(48)
+        return "aw_agent_$clean"
+    }
+
+    fun sessionFor(agentId: String, fallbackUrl: String? = null): WebAccountSession {
+        val url = normalizeUrl(fallbackUrl)
+        return _sessions.value[agentId]?.let { existing ->
+            if (!fallbackUrl.isNullOrBlank() && existing.chatUrl != url) existing.copy(chatUrl = url) else existing
+        } ?: WebAccountSession(agentId = agentId, chatUrl = url)
+    }
+
+    fun mutexForAgent(agentId: String): Mutex =
+        perAgentLocks.getOrPut(agentId) { Mutex() }
+
+    /**
+     * Configures a WebView (either visible login WebView or hidden automation WebView)
+     * on the Main thread with isolated profile binding and modern Chrome user-agent.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun configureIsolatedWebView(agentId: String, webView: WebView) {
+        if (isMultiProfileSupported()) {
+            val profileName = profileNameFor(agentId)
+            ProfileStore.getInstance().getOrCreateProfile(profileName)
+            WebViewCompat.setProfile(webView, profileName)
+        }
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            loadsImagesAutomatically = true
+            mediaPlaybackRequiresUserGesture = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // Strip Android "; wv" marker so OAuth / modern web AI apps permit login.
+            userAgentString = userAgentString
+                .replace("; wv)", ")")
+                .replace("Version/4.0 ", "")
+        }
+        cookieManagerFor(agentId).apply {
+            setAcceptCookie(true)
+            runCatching { setAcceptThirdPartyCookies(webView, true) }
+        }
+    }
+
+    fun cookieManagerFor(agentId: String): CookieManager {
+        if (isMultiProfileSupported()) {
+            val profile = ProfileStore.getInstance().getOrCreateProfile(profileNameFor(agentId))
+            return profile.cookieManager
+        }
+        return CookieManager.getInstance()
+    }
+
+    private fun webStorageFor(agentId: String): WebStorage {
+        if (isMultiProfileSupported()) {
+            val profile = ProfileStore.getInstance().getOrCreateProfile(profileNameFor(agentId))
+            return profile.webStorage
+        }
+        return WebStorage.getInstance()
+    }
+
+    /**
+     * Called when the user finishes manual authentication inside [WebLoginDialog].
+     * Flushes cookies, saves encrypted fallback vault if needed, and marks [WebSessionStatus.LOGGED_IN].
+     */
+    suspend fun completeInteractiveLogin(
+        agentId: String,
+        targetUrl: String,
+        currentLoadedUrl: String?,
+    ): Boolean = withContext(Dispatchers.Main) {
+        val cleanTarget = normalizeUrl(targetUrl)
+        val cm = cookieManagerFor(agentId)
+        runCatching { cm.flush() }
+
+        val origin = extractOrigin(currentLoadedUrl ?: cleanTarget) ?: extractOrigin(cleanTarget)
+        val rawCookies = origin?.let { runCatching { cm.getCookie(it) }.getOrNull() }.orEmpty()
+        val targetCookies = extractOrigin(cleanTarget)?.let { runCatching { cm.getCookie(it) }.getOrNull() }.orEmpty()
+        val combinedCookies = if (targetCookies.isNotBlank()) targetCookies else rawCookies
+
+        if (!isMultiProfileSupported() && combinedCookies.isNotBlank() && origin != null) {
+            saveFallbackVault(agentId, origin, combinedCookies)
+        }
+
+        val hasCookies = combinedCookies.isNotBlank()
+        val now = System.currentTimeMillis()
+        val prev = sessionFor(agentId, cleanTarget)
+        // Mark LOGGED_IN on explicit user confirmation (supports both HTTP-cookie and
+        // localStorage/IndexedDB auth inside ProfileStore; runtime login-wall detection
+        // automatically transitions to SESSION_EXPIRED if auth expires).
+        val updated = prev.copy(
+            status = WebSessionStatus.LOGGED_IN,
+            isPaused = false,
+            chatUrl = cleanTarget,
+            lastVerifiedAtMillis = now,
+        )
+        updateAndPersistSession(updated)
+        hasCookies
+    }
+
+    /** Prepares fallback cookies before loading in single-profile mode. No-op on MULTI_PROFILE. */
+    suspend fun restoreFallbackCookiesIfNeeded(agentId: String, targetUrl: String) {
+        if (isMultiProfileSupported()) return
+        withContext(Dispatchers.Main) {
+            val cm = CookieManager.getInstance()
+            clearCookiesSuspend(cm)
+            val vaultJson = apiKeyStore.loadSecret(COOKIE_VAULT_PREFIX + agentId) ?: return@withContext
+            runCatching {
+                val obj = JSONObject(vaultJson)
+                val origin = obj.optString("origin").ifBlank { extractOrigin(targetUrl).orEmpty() }
+                val pairs = obj.optJSONArray("cookies") ?: return@runCatching
+                for (i in 0 until pairs.length()) {
+                    val c = pairs.optString(i).trim()
+                    if (c.isNotEmpty() && origin.isNotEmpty()) {
+                        cm.setCookie(origin, c)
+                    }
+                }
+                cm.flush()
+            }
+        }
+    }
+
+    /** Snapshots updated fallback cookies back into Keystore in single-profile mode. */
+    suspend fun snapshotFallbackCookiesIfNeeded(agentId: String, targetUrl: String) {
+        if (isMultiProfileSupported()) return
+        withContext(Dispatchers.Main) {
+            val origin = extractOrigin(targetUrl) ?: return@withContext
+            val raw = runCatching { CookieManager.getInstance().getCookie(origin) }.getOrNull().orEmpty()
+            if (raw.isNotBlank()) {
+                saveFallbackVault(agentId, origin, raw)
+            }
+        }
+    }
+
+    /**
+     * Lightweight non-WebView session check used by `OrchestratorService` heartbeats
+     * and `ping()` — zero Chromium spin-up, zero battery drain.
+     */
+    suspend fun checkSessionHealth(agentId: String, targetUrl: String?): Boolean = withContext(Dispatchers.Main) {
+        val current = sessionFor(agentId, targetUrl)
+        if (current.isPaused) return@withContext false
+        if (current.status != WebSessionStatus.LOGGED_IN) return@withContext false
+        val origin = extractOrigin(current.chatUrl) ?: return@withContext false
+        if (!isMultiProfileSupported() && !apiKeyStore.hasSecret(COOKIE_VAULT_PREFIX + agentId)) {
+            val liveCookie = runCatching { CookieManager.getInstance().getCookie(origin) }.getOrNull()
+            if (liveCookie.isNullOrBlank()) {
+                markSessionExpired(agentId)
+                return@withContext false
+            }
+        }
+        updateAndPersistSession(current.copy(lastVerifiedAtMillis = System.currentTimeMillis()))
+        true
+    }
+
+    fun markSessionExpired(agentId: String) {
+        val current = _sessions.value[agentId] ?: WebAccountSession(agentId = agentId)
+        updateAndPersistSession(current.copy(status = WebSessionStatus.SESSION_EXPIRED))
+    }
+
+    fun markLoggedIn(agentId: String, chatUrl: String? = null) {
+        val current = sessionFor(agentId, chatUrl)
+        updateAndPersistSession(
+            current.copy(
+                status = WebSessionStatus.LOGGED_IN,
+                lastVerifiedAtMillis = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    fun setPaused(agentId: String, paused: Boolean) {
+        val current = sessionFor(agentId)
+        updateAndPersistSession(current.copy(isPaused = paused))
+        if (paused) {
+            scope.launch { releaseWebView(agentId) }
+        }
+    }
+
+    fun isPaused(agentId: String): Boolean = _sessions.value[agentId]?.isPaused == true
+
+    /**
+     * Acquires a per-agent hidden [WebView] on [Dispatchers.Main], runs [block],
+     * pauses rendering immediately afterwards, and schedules idle eviction.
+     */
+    suspend fun <T> withHeadlessWebView(
+        agentId: String,
+        block: suspend (WebView) -> T,
+    ): T {
+        val entry = withContext(Dispatchers.Main) {
+            val existing = headlessPool[agentId]
+            if (existing != null) {
+                existing.inUse = true
+                existing.lastUsedAtMillis = System.currentTimeMillis()
+                runCatching { existing.webView.onResume() }
+                existing
+            } else {
+                val wv = WebView(appContext)
+                configureIsolatedWebView(agentId, wv)
+                wv.layout(0, 0, 1080, 1920)
+                val created = ManagedHeadlessEntry(webView = wv, inUse = true)
+                headlessPool[agentId] = created
+                ensureIdleCleanupLoop()
+                created
+            }
+        }
+        return try {
+            block(entry.webView)
+        } finally {
+            withContext(Dispatchers.Main) {
+                entry.inUse = false
+                entry.lastUsedAtMillis = System.currentTimeMillis()
+                // Per-WebView pause (never pauseTimers(), which is process-global).
+                runCatching { entry.webView.onPause() }
+                runCatching { cookieManagerFor(agentId).flush() }
+            }
+        }
+    }
+
+    /** Evicts idle hidden WebViews older than [maxIdleMillis] to protect battery & RAM. */
+    suspend fun trimIdleWebViews(maxIdleMillis: Long = IDLE_EVICT_MILLIS) = withContext(Dispatchers.Main) {
+        val now = System.currentTimeMillis()
+        val candidates = headlessPool.entries.filter { (_, entry) ->
+            !entry.inUse && (now - entry.lastUsedAtMillis >= maxIdleMillis)
+        }
+        for ((agentId, _) in candidates) {
+            destroyPooledWebViewMain(agentId)
+        }
+    }
+
+    suspend fun releaseWebView(agentId: String) = withContext(Dispatchers.Main) {
+        destroyPooledWebViewMain(agentId)
+    }
+
+    suspend fun releaseAllWebViews() = withContext(Dispatchers.Main) {
+        val ids = headlessPool.keys.toList()
+        for (id in ids) {
+            destroyPooledWebViewMain(id)
+        }
+        idleCleanupJob?.cancel()
+        idleCleanupJob = null
+    }
+
+    /** Full logout / deletion cleanup: destroys WebView, wipes profile cookies/storage & disk dir. */
+    suspend fun clearAccountSession(agentId: String, removeMetadata: Boolean = false) = withContext(Dispatchers.Main) {
+        destroyPooledWebViewMain(agentId)
+        apiKeyStore.deleteSecret(COOKIE_VAULT_PREFIX + agentId)
+        runCatching {
+            val cm = cookieManagerFor(agentId)
+            clearCookiesSuspend(cm)
+            cm.flush()
+        }
+        runCatching { webStorageFor(agentId).deleteAllData() }
+        if (removeMetadata && isMultiProfileSupported()) {
+            runCatching { ProfileStore.getInstance().deleteProfile(profileNameFor(agentId)) }
+        }
+        if (removeMetadata) {
+            runCatching { sessionDir(agentId).deleteRecursively() }
+            _sessions.value = _sessions.value - agentId
+        } else {
+            val prev = sessionFor(agentId)
+            updateAndPersistSession(
+                prev.copy(
+                    status = WebSessionStatus.LOGIN_REQUIRED,
+                    isPaused = false,
+                    lastVerifiedAtMillis = null,
+                ),
+            )
+        }
+    }
+
+    private fun ensureIdleCleanupLoop() {
+        if (idleCleanupJob?.isActive == true) return
+        idleCleanupJob = scope.launch {
+            while (headlessPool.isNotEmpty()) {
+                delay(30_000L)
+                trimIdleWebViews(IDLE_EVICT_MILLIS)
+            }
+        }
+    }
+
+    private fun destroyPooledWebViewMain(agentId: String) {
+        val removed = headlessPool.remove(agentId) ?: return
+        runCatching {
+            removed.webView.stopLoading()
+            removed.webView.loadUrl("about:blank")
+            removed.webView.onPause()
+            removed.webView.clearHistory()
+            removed.webView.destroy()
+        }
+    }
+
+    private suspend fun clearCookiesSuspend(cm: CookieManager) {
+        suspendCancellableCoroutine<Unit> { cont ->
+            cm.removeAllCookies {
+                if (cont.isActive) cont.resume(Unit)
+            }
+        }
+    }
+
+    private fun saveFallbackVault(agentId: String, origin: String, rawCookieHeader: String) {
+        val arr = JSONArray()
+        rawCookieHeader.split(';').map { it.trim() }.filter { it.isNotEmpty() }.forEach { arr.put(it) }
+        val payload = JSONObject()
+            .put("origin", origin)
+            .put("cookies", arr)
+            .toString()
+        apiKeyStore.saveSecret(COOKIE_VAULT_PREFIX + agentId, payload)
+    }
+
+    private fun updateAndPersistSession(session: WebAccountSession) {
+        _sessions.value = _sessions.value + (session.agentId to session)
+        runCatching {
+            val file = File(sessionDir(session.agentId), "meta.json")
+            val json = JSONObject()
+                .put("agentId", session.agentId)
+                .put("status", session.status.name)
+                .put("isPaused", session.isPaused)
+                .put("chatUrl", session.chatUrl)
+                .put("lastVerifiedAtMillis", session.lastVerifiedAtMillis ?: JSONObject.NULL)
+            file.writeText(json.toString())
+        }
+    }
+
+    private fun loadPersistedMetadata() {
+        val root = File(appContext.filesDir, "webview_sessions")
+        if (!root.exists()) return
+        val loaded = mutableMapOf<String, WebAccountSession>()
+        root.listFiles()?.forEach { dir ->
+            val meta = File(dir, "meta.json")
+            if (meta.isFile) {
+                runCatching {
+                    val obj = JSONObject(meta.readText())
+                    val id = obj.optString("agentId").ifBlank { dir.name }
+                    val status = runCatching {
+                        WebSessionStatus.valueOf(obj.optString("status", WebSessionStatus.LOGIN_REQUIRED.name))
+                    }.getOrDefault(WebSessionStatus.LOGIN_REQUIRED)
+                    val lastAt = if (obj.isNull("lastVerifiedAtMillis")) null else obj.optLong("lastVerifiedAtMillis")
+                    loaded[id] = WebAccountSession(
+                        agentId = id,
+                        status = status,
+                        isPaused = obj.optBoolean("isPaused", false),
+                        chatUrl = normalizeUrl(obj.optString("chatUrl")),
+                        lastVerifiedAtMillis = lastAt,
+                    )
+                }
+            }
+        }
+        _sessions.value = loaded
+    }
+
+    private fun sessionDir(agentId: String): File {
+        val safe = agentId.replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+        return File(appContext.filesDir, "webview_sessions/$safe").apply { mkdirs() }
+    }
+
+    fun normalizeUrl(raw: String?): String {
+        val trimmed = raw?.trim().orEmpty()
+        return if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+            trimmed
+        } else {
+            Provider.MUSE_WEB.defaultEndpoint()
+        }
+    }
+
+    private fun extractOrigin(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return runCatching {
+            val uri = Uri.parse(url)
+            val scheme = uri.scheme ?: return null
+            val host = uri.host ?: return null
+            val port = if (uri.port > 0) ":${uri.port}" else ""
+            "$scheme://$host$port"
+        }.getOrNull()
+    }
+}
