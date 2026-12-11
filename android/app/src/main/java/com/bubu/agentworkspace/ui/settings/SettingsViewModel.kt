@@ -105,8 +105,7 @@ class SettingsViewModel @Inject constructor(
                 briefingEnabled = (p[KEY_BRIEFING_ENABLED] ?: "true") == "true",
                 briefingTimeWib = p[KEY_BRIEFING_TIME] ?: "08:00",
                 wallpaperId = p[WallpaperSettings.KEY_WALLPAPER_ID] ?: Wallpapers.DEFAULT_ID,
-                wallpaperOpacity = (p[WallpaperSettings.KEY_WALLPAPER_OPACITY]
-                    ?: Wallpapers.DEFAULT_OPACITY).coerceIn(0f, Wallpapers.MAX_OPACITY),
+                wallpaperOpacity = WallpaperSettings.effectiveOpacity(p),
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsPrefs())

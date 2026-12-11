@@ -11,6 +11,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +61,10 @@ object Wallpapers {
     /** id 0 = tanpa wallpaper. */
     const val NONE_ID = 0
     const val DEFAULT_ID = 3 // Poodle Merah Muse
-    const val DEFAULT_OPACITY = 0.35f
+    /** Bawaan v1.5.1: 55% (dinaikkan dari 35% atas keputusan Master — 35% terlalu samar, sempat dikira tidak ada wallpaper). */
+    const val DEFAULT_OPACITY = 0.55f
+    /** Bawaan lama v1.2.2–v1.5.0, hanya untuk migrasi sekali jalan. */
+    const val LEGACY_DEFAULT_OPACITY = 0.35f
     const val MAX_OPACITY = 0.8f
 
     val ALL: List<WallpaperOption> = listOf(
@@ -91,15 +96,52 @@ object Wallpapers {
 object WallpaperSettings {
     val KEY_WALLPAPER_ID = intPreferencesKey("wallpaper_id")
     val KEY_WALLPAPER_OPACITY = floatPreferencesKey("wallpaper_opacity")
+    /** Penanda migrasi opacity v1.5.1 sudah jalan (sekali saja). */
+    val KEY_OPACITY_MIGRATED_V151 = booleanPreferencesKey("wallpaper_opacity_migrated_v151")
 
     fun idFlow(dataStore: DataStore<Preferences>): Flow<Int> =
         dataStore.data.map { it[KEY_WALLPAPER_ID] ?: Wallpapers.DEFAULT_ID }
 
-    fun opacityFlow(dataStore: DataStore<Preferences>): Flow<Float> =
-        dataStore.data.map {
-            (it[KEY_WALLPAPER_OPACITY] ?: Wallpapers.DEFAULT_OPACITY)
-                .coerceIn(0f, Wallpapers.MAX_OPACITY)
+    /**
+     * Opacity efektif dari preferensi tersimpan. Instalasi lama yang
+     * masih persis di bawaan lama 35% dan belum termigrasi langsung
+     * terbaca 55%, jadi tampilan benar sejak frame pertama; pilihan
+     * lain yang diatur Master sendiri tidak pernah ditimpa.
+     */
+    fun effectiveOpacity(prefs: Preferences): Float {
+        val stored = prefs[KEY_WALLPAPER_OPACITY]
+        val migrated = prefs[KEY_OPACITY_MIGRATED_V151] ?: false
+        val value = when {
+            stored == null -> Wallpapers.DEFAULT_OPACITY
+            !migrated && kotlin.math.abs(stored - Wallpapers.LEGACY_DEFAULT_OPACITY) < 0.0001f ->
+                Wallpapers.DEFAULT_OPACITY
+            else -> stored
         }
+        return value.coerceIn(0f, Wallpapers.MAX_OPACITY)
+    }
+
+    fun opacityFlow(dataStore: DataStore<Preferences>): Flow<Float> =
+        dataStore.data.map { effectiveOpacity(it) }
+
+    /**
+     * Migrasi sekali jalan v1.5.1: nilai tersimpan yang persis
+     * bawaan lama 35% dinaikkan ke 55% lalu penanda dipasang,
+     * supaya pilihan Master sesudahnya (termasuk kembali ke 35%
+     * lewat slider) tidak pernah diubah lagi.
+     */
+    suspend fun migrateOpacityIfNeeded(dataStore: DataStore<Preferences>) {
+        dataStore.edit { prefs ->
+            if (prefs[KEY_OPACITY_MIGRATED_V151] != true) {
+                val stored = prefs[KEY_WALLPAPER_OPACITY]
+                if (stored != null &&
+                    kotlin.math.abs(stored - Wallpapers.LEGACY_DEFAULT_OPACITY) < 0.0001f
+                ) {
+                    prefs[KEY_WALLPAPER_OPACITY] = Wallpapers.DEFAULT_OPACITY
+                }
+                prefs[KEY_OPACITY_MIGRATED_V151] = true
+            }
+        }
+    }
 
     suspend fun setId(dataStore: DataStore<Preferences>, id: Int) {
         dataStore.edit { it[KEY_WALLPAPER_ID] = id }
@@ -108,6 +150,8 @@ object WallpaperSettings {
     suspend fun setOpacity(dataStore: DataStore<Preferences>, opacity: Float) {
         dataStore.edit {
             it[KEY_WALLPAPER_OPACITY] = opacity.coerceIn(0f, Wallpapers.MAX_OPACITY)
+            // Pilihan eksplisit Master: migrasi tidak boleh menimpanya.
+            it[KEY_OPACITY_MIGRATED_V151] = true
         }
     }
 }
@@ -175,6 +219,7 @@ fun WallpaperBackground(
     dataStore: DataStore<Preferences>,
     content: @Composable () -> Unit,
 ) {
+    LaunchedEffect(dataStore) { WallpaperSettings.migrateOpacityIfNeeded(dataStore) }
     val wallpaperId by WallpaperSettings.idFlow(dataStore)
         .collectAsState(initial = Wallpapers.DEFAULT_ID)
     val opacity by WallpaperSettings.opacityFlow(dataStore)

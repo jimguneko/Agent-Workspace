@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -27,6 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -70,6 +74,10 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
     val clipboard = LocalClipboardManager.current
     fun t(id: String, en: String) = if (isIndonesian) id else en
 
+    // v1.5.1 poin 2: Enterprise dibagi per bagian lewat chip yang
+    // bisa digeser mendatar — satu bagian tampil sekali waktu,
+    // jadi di HP tidak scroll sangat jauh. Semua fungsi tetap sama.
+    var section by remember { mutableStateOf(0) }
     var passphrase by remember { mutableStateOf("") }
     var lanCodeInput by remember { mutableStateOf("") }
     var pendingExport by remember { mutableStateOf<ByteArray?>(null) }
@@ -105,19 +113,48 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                 if (state.busy) Text(t("Memproses…", "Working…"), style = MaterialTheme.typography.bodySmall)
             }
 
-            // 1. Backup & LAN sync
             item {
-                SectionCard(t("1. Backup Terenkripsi & Sync LAN", "1. Encrypted Backup & LAN Sync")) {
+                val sections = listOf(
+                    t("Cadangan & Sinkron", "Backup & Sync"),
+                    t("Proxy", "Proxy"),
+                    t("Cookie", "Cookie"),
+                    t("Notifikasi", "Notifications"),
+                    t("Persetujuan Otomatis", "Auto-Approve"),
+                    t("Agen Eksternal", "External Agent"),
+                    t("Keahlian", "Skills"),
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sections.forEachIndexed { index, label ->
+                        FilterChip(
+                            selected = section == index,
+                            onClick = { section = index },
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+                Text(
+                    t("Geser chip untuk bagian lain ›", "Swipe chips for other sections ›"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            // 1. Backup & LAN sync
+            if (section == 0) item {
+                SectionCard(t("1. Cadangan Terenkripsi & Sinkron LAN", "1. Encrypted Backup & LAN Sync")) {
                     Text(
                         t(
-                            "Seluruh database + akun + sesi + API key/cookie diekspor jadi satu file AES-256-GCM yang dilindungi passphrase Anda (min. 8 karakter). Tanpa passphrase file tidak bisa dibuka, termasuk oleh kami. Simpan passphrase terpisah!",
+                            "Seluruh database + akun + sesi + kunci API/cookie diekspor jadi satu berkas AES-256-GCM yang dilindungi kata sandi cadangan Master (min. 8 karakter). Tanpa kata sandi itu berkas tidak bisa dibuka, termasuk oleh kami. Simpan kata sandinya terpisah!",
                             "Whole database + accounts + sessions + API keys/cookies exported as one AES-256-GCM file protected by your passphrase (min. 8 characters). Without it the file cannot be opened, by anyone. Store the passphrase separately!",
                         ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
                         value = passphrase, onValueChange = { passphrase = it },
-                        label = { Text("Passphrase") },
+                        label = { Text(t("Kata sandi cadangan (passphrase)", "Passphrase")) },
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -127,23 +164,23 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                                 pendingExport = bytes
                                 createDoc.launch("agent-workspace-backup.awbk")
                             }
-                        }) { Text(t("Export backup", "Export backup")) }
+                        }) { Text(t("Ekspor cadangan", "Export backup")) }
                         OutlinedButton(onClick = {
                             pendingImportPass = passphrase
                             openDoc.launch(arrayOf("*/*"))
-                        }) { Text(t("Import backup", "Import backup")) }
+                        }) { Text(t("Impor cadangan", "Import backup")) }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        t("Sync LAN: perangkat pengirim menekan Host, penerima scan QR atau ketik kode manual (Wi-Fi sama, berlaku 5 menit, bundle tetap terenkripsi passphrase).",
+                        t("Sinkron LAN: perangkat pengirim menekan Host, penerima pindai QR atau ketik kode manual (Wi-Fi sama, berlaku 5 menit, paket tetap terenkripsi kata sandi cadangan).",
                           "LAN sync: sender taps Host, receiver scans the QR or types the code manually (same Wi-Fi, valid 5 minutes, bundle stays passphrase-encrypted)."),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { viewModel.startLanHost(passphrase) }) { Text(t("Host (kirim)", "Host (send)")) }
+                        Button(onClick = { viewModel.startLanHost(passphrase) }) { Text(t("Jadi pengirim (Host)", "Host (send)")) }
                         OutlinedButton(onClick = {
-                            scanQr.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(t("Scan QR LAN sync", "Scan LAN sync QR")))
-                        }) { Text(t("Scan QR", "Scan QR")) }
+                            scanQr.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(t("Pindai QR sinkron LAN", "Scan LAN sync QR")))
+                        }) { Text(t("Pindai QR", "Scan QR")) }
                     }
                     state.lanCode?.let { code ->
                         Text(t("Kode manual: $code", "Manual code: $code"), style = MaterialTheme.typography.bodySmall)
@@ -163,16 +200,16 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
             }
 
             // 2. Proxy pool
-            item {
+            if (section == 1) item {
                 var pName by remember { mutableStateOf("") }
                 var pType by remember { mutableStateOf("HTTP") }
                 var pHost by remember { mutableStateOf("") }
                 var pPort by remember { mutableStateOf("") }
                 var pUser by remember { mutableStateOf("") }
                 var pPass by remember { mutableStateOf("") }
-                SectionCard(t("2. Proxy Pool", "2. Proxy Pool")) {
+                SectionCard(t("2. Kumpulan Proxy", "2. Proxy Pool")) {
                     Text(
-                        t("Proxy HTTP/SOCKS5 bersama. Password tersimpan terenkripsi Keystore, tidak tampil. Pasang ke agen tertentu; panggilan API agen itu lewat proxy ini. Proxy WebView bersifat global selama agen aktif (batasan AndroidX).",
+                        t("Proxy HTTP/SOCKS5 bersama. Kata sandi tersimpan terenkripsi di Keystore, tidak tampil. Pasang ke agen tertentu; panggilan API agen itu lewat proxy ini. Proxy WebView bersifat global selama agen aktif (batasan AndroidX).",
                           "Shared HTTP/SOCKS5 proxies. Passwords are Keystore-encrypted, never shown. Assign per agent; that agent's API calls use it. WebView proxy is global while the agent is active (AndroidX limitation)."),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -181,12 +218,12 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                         OutlinedTextField(pType, { pType = it }, label = { Text("HTTP/SOCKS5") }, modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(pHost, { pHost = it }, label = { Text("Host") }, modifier = Modifier.weight(2f))
-                        OutlinedTextField(pPort, { pPort = it }, label = { Text("Port") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(pHost, { pHost = it }, label = { Text(t("Host (alamat server)", "Host")) }, modifier = Modifier.weight(2f))
+                        OutlinedTextField(pPort, { pPort = it }, label = { Text(t("Port", "Port")) }, modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(pUser, { pUser = it }, label = { Text("Username") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(pPass, { pPass = it }, label = { Text("Password") },
+                        OutlinedTextField(pUser, { pUser = it }, label = { Text(t("Nama pengguna", "Username")) }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(pPass, { pPass = it }, label = { Text(t("Kata sandi", "Password")) },
                             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
                     }
                     Button(onClick = {
@@ -195,7 +232,7 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                     }) { Text(t("Tambah proxy", "Add proxy")) }
                 }
             }
-            items(state.proxies, key = { it.id }) { proxy ->
+            if (section == 1) items(state.proxies, key = { it.id }) { proxy ->
                 SectionCard("${proxy.name} • ${proxy.type} ${proxy.host}:${proxy.port}") {
                     Text(
                         t("Kesehatan: ${if (proxy.lastHealthOk == true) "sehat" else if (proxy.lastHealthOk == false) "tidak sehat" else "belum dites"} • Exit IP ${proxy.lastExitIp ?: "-"} • ${proxy.lastLatencyMs ?: "-"} ms",
@@ -212,19 +249,19 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                     }
                 }
             }
-            item {
+            if (section == 1) item {
                 OutlinedButton(onClick = { viewModel.applyWebViewProxy(null) }) {
                     Text(t("Matikan proxy WebView", "Clear WebView proxy"))
                 }
             }
 
             // 3. Cookie import/export
-            item {
+            if (section == 2) item {
                 var cookieInput by remember { mutableStateOf("") }
                 var picked by remember { mutableStateOf<AgentEntity?>(null) }
                 var confirmCopy by remember { mutableStateOf(false) }
                 var showCookie by remember { mutableStateOf(false) }
-                SectionCard(t("3. Import/Export Cookie Sesi", "3. Session Cookie Import/Export")) {
+                SectionCard(t("3. Impor/Ekspor Cookie Sesi", "3. Session Cookie Import/Export")) {
                     Text(
                         t("⚠️ Cookie = kunci masuk akun tanpa password. Sangat sensitif: jangan bagikan, jangan tempel di chat. Tersimpan terenkripsi.",
                           "⚠️ A cookie is a login key without a password. Highly sensitive: never share it, never paste it in chat. Stored encrypted."),
@@ -236,7 +273,7 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                         Text(agent.name, style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { showCookie = false; viewModel.exportCookie(agent) }) {
-                                Text(t("Export cookie", "Export cookie"))
+                                Text(t("Ekspor cookie", "Export cookie"))
                             }
                         }
                         state.cookieExport?.let { cookie ->
@@ -275,21 +312,21 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Button(onClick = { viewModel.importCookie(agent, cookieInput); cookieInput = "" }) {
-                            Text(t("Import cookie (masuk instan)", "Import cookie (instant login)"))
+                            Text(t("Impor cookie (masuk instan)", "Import cookie (instant login)"))
                         }
                     }
                 }
             }
 
             // 4. Scheduled notifications
-            item {
+            if (section == 3) item {
                 var nTitle by remember { mutableStateOf("") }
                 var nBody by remember { mutableStateOf("") }
                 var nDelay by remember { mutableStateOf("60") }
                 var nDaily by remember { mutableStateOf(false) }
                 SectionCard(t("4. Notifikasi Terjadwal", "4. Scheduled Notifications")) {
                     Text(
-                        t("Pengingat tugas/balasan agen via WorkManager, selamat reboot. Aplikasi akan meminta izin notifikasi.",
+                        t("Pengingat tugas/balasan agen lewat WorkManager, selamat dari mulai ulang perangkat. Aplikasi akan meminta izin notifikasi.",
                           "Task/agent-reply reminders via WorkManager, survive reboot. The app will ask for notification permission."),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -306,7 +343,7 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                     }) { Text(t("Jadwalkan", "Schedule")) }
                 }
             }
-            items(state.notifications, key = { it.id }) { item ->
+            if (section == 3) items(state.notifications, key = { it.id }) { item ->
                 SectionCard(item.title) {
                     Text(
                         "${DateFormat.getDateTimeInstance().format(Date(item.triggerAtMillis))}" +
@@ -322,14 +359,14 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
             }
 
             // 5. Auto-approve & safety
-            item {
+            if (section == 4) item {
                 var keywords by remember(state.dangerKeywordsCsv) { mutableStateOf(state.dangerKeywordsCsv) }
-                SectionCard(t("5. Auto-Approve & Aturan Keamanan", "5. Auto-Approve & Safety Rules")) {
+                SectionCard(t("5. Persetujuan Otomatis & Aturan Keamanan", "5. Auto-Approve & Safety Rules")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Auto-Approve", style = MaterialTheme.typography.titleSmall)
+                            Text(t("Persetujuan Otomatis (Auto-Approve)", "Auto-Approve"), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                t("Default mati. Nyala = tugas risiko rendah otomatis disetujui. Kata bahaya SELALU wajib approval manual manusia. Semua keputusan tercatat di audit log.",
+                                t("Bawaan mati. Nyala = tugas risiko rendah otomatis disetujui. Kata bahaya SELALU wajib persetujuan manual manusia. Semua keputusan tercatat di catatan audit.",
                                   "Default off. On = low-risk tasks auto-approved. Danger keywords ALWAYS need human approval. Every decision is audit-logged."),
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -348,16 +385,16 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
             }
 
             // 6. External API agents
-            item {
-                SectionCard(t("6. External API Agent", "6. External API Agents")) {
+            if (section == 5) item {
+                SectionCard(t("6. Agen API Eksternal", "6. External API Agents")) {
                     Text(
-                        t("Tambah lewat Dashboard → Tambah Akun → External API Agent: isi Base URL OpenAI-compatible + model + API key (tersimpan Keystore). Agen ikut group chat, @mention, tiket, dan broadcast. Tes koneksi di sini:",
+                        t("Tambah lewat Dashboard → Tambah Akun → Agen API Eksternal: isi URL dasar yang kompatibel OpenAI + model + kunci API (tersimpan di Keystore). Agen ikut obrolan grup, @mention, tiket, dan siaran. Tes koneksi di sini:",
                           "Add via Dashboard → Add Account → External API Agent: Base URL (OpenAI-compatible) + model + API key (Keystore). The agent joins group chat, @mentions, tickets, and broadcast. Test connections here:"),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     val externals = state.agents.filter { it.provider == "CUSTOM" }
                     if (externals.isEmpty()) {
-                        Text(t("Belum ada External API Agent.", "No External API Agent yet."), style = MaterialTheme.typography.bodySmall)
+                        Text(t("Belum ada Agen API Eksternal.", "No External API Agent yet."), style = MaterialTheme.typography.bodySmall)
                     }
                     externals.forEach { agent ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -374,10 +411,10 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
             }
 
             // 7. Skills pointer
-            item {
-                SectionCard(t("7. Skills Library & Template Peran", "7. Skills Library & Role Templates")) {
+            if (section == 6) item {
+                SectionCard(t("7. Perpustakaan Keahlian & Template Peran", "7. Skills Library & Role Templates")) {
                     Text(
-                        t("Sudah ada di Settings → Skills & Prompt Peran: buat/edit template, tugaskan ke banyak agen, transfer antar-agen, dan tombol Duplikat. Template yang berisi API key ditolak otomatis.",
+                        t("Sudah ada di Pengaturan → Keahlian & Prompt Peran: buat/edit template, tugaskan ke banyak agen, transfer antar-agen, dan tombol Duplikat. Template yang berisi kunci API ditolak otomatis.",
                           "Already in Settings → Skills & Role Prompts: create/edit templates, assign to many agents, transfer between agents, and Duplicate. Templates containing API keys are rejected automatically."),
                         style = MaterialTheme.typography.bodySmall,
                     )

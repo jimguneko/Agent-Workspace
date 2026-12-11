@@ -41,11 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.bubu.agentworkspace.R
 import com.bubu.agentworkspace.ui.wallpaper.WallpaperOption
 import com.bubu.agentworkspace.ui.wallpaper.Wallpapers
 import com.bubu.agentworkspace.ui.wallpaper.rememberWallpaperBitmap
@@ -103,7 +101,7 @@ fun SettingsScreen(
     ) {
         item {
             Text(
-                if (isId) "Setelan (Settings)" else "Settings",
+                if (isId) "Pengaturan" else "Settings",
                 style = MaterialTheme.typography.headlineSmall,
             )
             statusMessage?.let {
@@ -120,12 +118,12 @@ fun SettingsScreen(
         item {
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
-                    LanguageOption("system", stringResource(R.string.settings_language_system), state.language) { viewModel.setLanguage(it) }
-                    LanguageOption("id", stringResource(R.string.settings_language_indonesian), state.language) { viewModel.setLanguage(it) }
-                    LanguageOption("en", stringResource(R.string.settings_language_english), state.language) { viewModel.setLanguage(it) }
+                    Text(if (isId) "Bahasa" else "Language", style = MaterialTheme.typography.titleMedium)
+                    LanguageOption("system", if (isId) "Ikuti sistem" else "System default", state.language) { viewModel.setLanguage(it) }
+                    LanguageOption("id", if (isId) "Bahasa Indonesia" else "Bahasa Indonesia", state.language) { viewModel.setLanguage(it) }
+                    LanguageOption("en", if (isId) "English" else "English", state.language) { viewModel.setLanguage(it) }
                     Text(
-                        stringResource(R.string.settings_language_note),
+                        if (isId) "Berlaku tanpa memulai ulang aplikasi, di semua layar." else "Applies without restarting the app, on every screen.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -189,8 +187,8 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        if (isId) "0% = tidak terlihat, 35% = samar (bawaan), 80% = paling jelas."
-                        else "0% = invisible, 35% = faint (default), 80% = clearest.",
+                        if (isId) "0% = tidak terlihat, 55% = jelas tapi tetap samar (bawaan), 80% = paling jelas."
+                        else "0% = invisible, 55% = clear yet faint (default), 80% = clearest.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -202,7 +200,7 @@ fun SettingsScreen(
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (isId) "Mode Workspace (Solo / Remote / Custom)" else "Workspace Mode (Solo / Remote / Custom)",
+                        if (isId) "Mode Ruang Kerja (Solo / Remote / Custom)" else "Workspace Mode (Solo / Remote / Custom)",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -221,7 +219,7 @@ fun SettingsScreen(
                         FilterChip(
                             selected = mode == "CUSTOM",
                             onClick = { mode = "CUSTOM" },
-                            label = { Text("Custom URL", maxLines = 1) },
+                            label = { Text(if (isId) "URL Kustom" else "Custom URL", maxLines = 1) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -232,9 +230,9 @@ fun SettingsScreen(
                             label = {
                                 Text(
                                     if (mode == "CUSTOM") {
-                                        if (isId) "Custom Server Base URL (https://...)" else "Custom Server Base URL (https://...)"
+                                        if (isId) "URL Dasar Server Kustom (https://...)" else "Custom Server Base URL (https://...)"
                                     } else {
-                                        "FastAPI Server URL (Tailscale)"
+                                        if (isId) "URL Server FastAPI (Tailscale)" else "FastAPI Server URL (Tailscale)"
                                     },
                                 )
                             },
@@ -244,7 +242,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = roomId,
                             onValueChange = { roomId = it },
-                            label = { Text("Room ID") },
+                            label = { Text(if (isId) "ID Ruangan" else "Room ID") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -279,7 +277,7 @@ fun SettingsScreen(
                                 onClick = { viewModel.testRemoteConnection(serverUrl) },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Test /health", maxLines = 1)
+                                Text(if (isId) "Tes /health" else "Test /health", maxLines = 1)
                             }
                         }
                         OutlinedButton(
@@ -290,18 +288,18 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (isId) "Gabung Room dengan PIN (Argon2)" else "Join Room with PIN (Argon2)",
+                                if (isId) "Gabung Ruangan dengan PIN (Argon2)" else "Join Room with PIN (Argon2)",
                                 maxLines = 1,
                             )
                         }
                     } else {
                         Text(
-                            if (isId) "Solo Mode menyimpan seluruh data di perangkat (SQLite/Room) dan API key di Android Keystore."
+                            if (isId) "Mode Solo menyimpan seluruh data di perangkat (SQLite/Room) dan kunci API di Android Keystore."
                             else "Solo Mode keeps all data locally in Room and API keys in Android Keystore.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Button(onClick = { viewModel.saveWorkspaceMode("SOLO", serverUrl, roomId, "") }) {
-                            Text(if (isId) "Aktifkan Solo Mode" else "Use Solo Mode")
+                            Text(if (isId) "Aktifkan Mode Solo" else "Use Solo Mode")
                         }
                     }
                 }
@@ -312,14 +310,14 @@ fun SettingsScreen(
         item {
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(R.string.settings_notebook), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.settings_notebook_blurb), style = MaterialTheme.typography.bodySmall)
+                    Text(if (isId) "Buku Catatan Global" else "Global Notebook", style = MaterialTheme.typography.titleMedium)
+                    Text(if (isId) "Catatan Markdown bersama untuk semua ruangan. AI hanya boleh menambah bila \"tambah oleh AI\" menyala; menulis ulang dan menghapus butuh konfirmasi Master." else "Shared Markdown notes for all rooms. AI may append only when \"AI append\" is on; rewrite and delete need your confirmation.", style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        Text(stringResource(R.string.settings_notebook_ai_append_default), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Text(if (isId) "Tambah oleh AI diizinkan secara bawaan untuk catatan baru" else "AI append allowed by default for new notes", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         Switch(checked = state.notebookAiAppendDefault, onCheckedChange = { viewModel.setNotebookAiAppendDefault(it) })
                     }
                     Button(onClick = onOpenNotebook, modifier = Modifier.padding(top = 8.dp)) {
-                        Text(stringResource(R.string.settings_open_notebook))
+                        Text(if (isId) "Buka Buku Catatan" else "Open Notebook")
                     }
                 }
             }
@@ -329,10 +327,10 @@ fun SettingsScreen(
             item {
                 Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.settings_skills), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.settings_skills_blurb), style = MaterialTheme.typography.bodySmall)
+                        Text(if (isId) "Keahlian & Prompt Peran" else "Skills & Role Prompts", style = MaterialTheme.typography.titleMedium)
+                        Text(if (isId) "Template prompt bersama (tidak pernah kode, tidak pernah kredensial) dan prompt peran per agen." else "Shared prompt templates (never code, never credentials) and per-agent role prompts.", style = MaterialTheme.typography.bodySmall)
                         Button(onClick = onOpenSkills, modifier = Modifier.padding(top = 8.dp)) {
-                            Text(stringResource(R.string.settings_open_skills))
+                            Text(if (isId) "Buka Keahlian" else "Open Skills")
                         }
                     }
                 }
@@ -345,7 +343,7 @@ fun SettingsScreen(
                     Column(Modifier.padding(12.dp)) {
                         Text(if (isId) "Fitur Enterprise" else "Enterprise Features", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (isId) "Backup terenkripsi & sync LAN, proxy pool, cookie sesi, notifikasi terjadwal, auto-approve & keamanan, External API Agent."
+                            if (isId) "Cadangan terenkripsi & sinkron LAN, kumpulan proxy, cookie sesi, notifikasi terjadwal, persetujuan otomatis & keamanan, Agen API Eksternal."
                             else "Encrypted backup & LAN sync, proxy pool, session cookies, scheduled notifications, auto-approve & safety, External API Agents.",
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -361,10 +359,10 @@ fun SettingsScreen(
             item {
                 Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.settings_network), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.settings_network_blurb), style = MaterialTheme.typography.bodySmall)
+                        Text(if (isId) "Jaringan" else "Network", style = MaterialTheme.typography.titleMedium)
+                        Text(if (isId) "Cek IP publik (lewat proxy agen bila diatur) dan status VPN. VPN masih penanda tempat — tidak ada terowongan yang dibuat." else "Check the public IP (through an agent proxy when one is set) and VPN status. VPN is a placeholder — no tunnel is created.", style = MaterialTheme.typography.bodySmall)
                         Button(onClick = onOpenNetwork, modifier = Modifier.padding(top = 8.dp)) {
-                            Text(stringResource(R.string.settings_open_network))
+                            Text(if (isId) "Buka Jaringan" else "Open Network")
                         }
                     }
                 }
@@ -380,7 +378,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        if (isId) "Agen dengan proxy kustom: $proxyCount akun (atur proxy per akun lewat Dashboard → Edit / Key)."
+                        if (isId) "Agen dengan proxy kustom: $proxyCount akun (atur proxy per akun lewat Dashboard → Edit / Kunci)."
                         else "Agents with custom proxy: $proxyCount (configure per-account proxy in Dashboard → Edit / Key).",
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -403,13 +401,13 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (isId) "Briefing Pagi (WIB)" else "Morning Briefing (WIB)", style = MaterialTheme.typography.titleMedium)
+                        Text(if (isId) "Ringkasan Pagi (WIB)" else "Morning Briefing (WIB)", style = MaterialTheme.typography.titleMedium)
                         Switch(checked = briefingEnabled, onCheckedChange = { briefingEnabled = it })
                     }
                     OutlinedTextField(
                         value = briefingTime,
                         onValueChange = { briefingTime = it },
-                        label = { Text(if (isId) "Jam Briefing (HH:mm WIB)" else "Briefing time (HH:mm WIB)") },
+                        label = { Text(if (isId) "Jam ringkasan (HH:mm WIB)" else "Briefing time (HH:mm WIB)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -435,10 +433,10 @@ fun SettingsScreen(
         item {
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(R.string.settings_briefing), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.settings_briefing_blurb), style = MaterialTheme.typography.bodySmall)
+                    Text(if (isId) "Ringkasan pagi per ruangan" else "Morning briefing", style = MaterialTheme.typography.titleMedium)
+                    Text(if (isId) "Satu jadwal per ruangan (HH:mm WIB). Ringkasannya sendiri dibuat oleh fitur ringkasan yang sudah ada." else "One schedule per room (HH:mm WIB). The briefing itself is built by the existing BriefingUseCase.", style = MaterialTheme.typography.bodySmall)
                     if (state.briefingRows.isEmpty()) {
-                        Text(stringResource(R.string.settings_briefing_no_rooms), style = MaterialTheme.typography.bodySmall)
+                        Text(if (isId) "Belum ada ruangan — buat kanal dulu di Office." else "No rooms yet — create a channel in Office first.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -452,7 +450,7 @@ fun SettingsScreen(
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (isId) "Data Contoh Workspace" else "Sample Workspace Data",
+                        if (isId) "Data Contoh Ruang Kerja" else "Sample Workspace Data",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -476,7 +474,7 @@ fun SettingsScreen(
         // 6. Solo Audit Log Stream
         item {
             Text(
-                if (isId) "Audit Log Terbaru (${auditLogs.size})" else "Recent Audit Log (${auditLogs.size})",
+                if (isId) "Catatan Audit Terbaru (${auditLogs.size})" else "Recent Audit Log (${auditLogs.size})",
                 style = MaterialTheme.typography.titleMedium,
             )
         }
@@ -496,10 +494,10 @@ fun SettingsScreen(
         item {
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(R.string.settings_app_lock), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.settings_app_lock_blurb), style = MaterialTheme.typography.bodySmall)
+                    Text(if (isId) "Kunci Aplikasi" else "App Lock", style = MaterialTheme.typography.titleMedium)
+                    Text(if (isId) "Sakelar Kunci Aplikasi ada di layar Session — tidak diduplikasi di sini." else "The App Lock toggle lives on the Session screen — it is not duplicated here.", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = onOpenSession, modifier = Modifier.padding(top = 8.dp)) {
-                        Text(stringResource(R.string.settings_open_session))
+                        Text(if (isId) "Buka Session" else "Open Session")
                     }
                 }
             }
@@ -509,9 +507,9 @@ fun SettingsScreen(
         item {
             Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.settings_about_version), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.design_by), style = MaterialTheme.typography.bodySmall)
+                    Text(if (isId) "Tentang" else "About", style = MaterialTheme.typography.titleMedium)
+                    Text(if (isId) "Agent Workspace v1.5.1" else "Agent Workspace v1.5.1", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (isId) "Design by Jimmy x Muse" else "Design by Jimmy x Muse", style = MaterialTheme.typography.bodySmall)
                     Text("https://github.com/switchchange/Agent-Workspace", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -605,7 +603,7 @@ private fun BriefingRowCard(row: BriefingRow, isId: Boolean, onSave: (Boolean, S
         Column(Modifier.padding(12.dp)) {
             Text(row.roomName, style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Briefing", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text(if (isId) "Ringkasan pagi" else "Briefing", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 Switch(checked = enabled, onCheckedChange = { enabled = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
