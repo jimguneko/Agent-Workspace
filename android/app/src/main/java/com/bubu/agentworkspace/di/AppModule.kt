@@ -24,6 +24,7 @@ import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
 import com.bubu.agentworkspace.data.local.dao.PollDao
+import com.bubu.agentworkspace.data.local.dao.RoomDao
 import com.bubu.agentworkspace.data.local.dao.SkillDao
 import com.bubu.agentworkspace.data.local.dao.TicketApproverDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
