@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricPrompt
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
@@ -225,11 +227,14 @@ private fun AppLockGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Capture into a local val: smart-cast on the delegated `lockState`
+    // property is impossible (it re-reads the State on every access).
+    val currentLock = lockState
     val gate = when {
-        lockState == null -> Gate.Loading
+        currentLock == null -> Gate.Loading
         sessionUnlocked -> Gate.Unlocked
-        !lockState.isSetup -> Gate.Setup
-        lockState.enabled -> Gate.Locked
+        !currentLock.isSetup -> Gate.Setup
+        currentLock.enabled -> Gate.Locked
         else -> Gate.Unlocked
     }
 
