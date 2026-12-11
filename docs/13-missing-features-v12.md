@@ -349,7 +349,19 @@ build on Group A's remote commits.
 
 ## Group B — Push + Actions (per item)
 
-- Push 1 (item 5): commit TBD, run TBD.
+- Push 1 (item 5): commit `00faeb57cce3f6e3a326a31325d8b6b2203e65f4` (141 files),
+  run 15 (https://github.com/switchchange/Agent-Workspace/actions/runs/48705529481)
+  — **FAILED**, Kotlin errors in `CollaborationUseCase.kt` only:
+  a leftover non-suspend `dispatch` helper (from the `dispatchTo`
+  rename) conflicting with the real suspend `dispatch`, two
+  companion objects (role constants were in a second one), and
+  `CollaborationViewModel.runInScope` declaring its block as
+  `() -> String` while the lambdas return Unit on the early-return
+  path.
+- Push 1 fix: commit TBD — the bogus helper is deleted (one suspend
+  `dispatch` remains), the role constants moved into the single top
+  companion object, `runInScope` block is now `() -> Unit`.
+  Run TBD.
 
 ## Not verified / open (Group B — do not claim otherwise)
 

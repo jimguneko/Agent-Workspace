@@ -138,7 +138,7 @@ class CollaborationViewModel @Inject constructor(
         }
     }
 
-    private fun runInScope(startedNotice: String, block: suspend () -> String) {
+    private fun runInScope(startedNotice: String, block: suspend () -> Unit) {
         val roomId = _roomId.value
         if (roomId == null) {
             _error.value = "No channel selected"

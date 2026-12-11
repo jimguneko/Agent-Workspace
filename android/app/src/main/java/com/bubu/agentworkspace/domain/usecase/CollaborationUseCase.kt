@@ -62,6 +62,21 @@ class CollaborationUseCase(
     companion object {
         const val DEFAULT_ROUNDS = 2
         const val DEFAULT_MAX_REVISIONS = 2
+        const val COMMANDER_DECOMPOSE_ROLE =
+            "You are the commander agent. Break the task below into a short numbered list of " +
+                "sub-tasks, one per line, in the format '1. ...'. Do not do the work yourself, " +
+                "only decompose it. Keep each sub-task short and self-contained."
+        const val COMMANDER_SUMMARY_ROLE =
+            "You are the commander agent. Summarize the sub-task results below into one final " +
+                "answer for the original task. Mention any sub-task that failed instead of " +
+                "inventing its result."
+        const val RELAY_ROLE =
+            "You are one agent in a relay chain. Improve and continue the work below — build on " +
+                "what the previous agent produced, do not start over, and do not repeat it verbatim."
+        const val REVIEWER_ROLE =
+            "You are the reviewer (not the author). Review the draft below. Reply with exactly " +
+                "one verdict word on the first line — APPROVE or CHANGES — then a short note " +
+                "explaining why. Do not rewrite the draft yourself."
     }
 
     // ------------------------------------------------------------------
@@ -369,12 +384,7 @@ class CollaborationUseCase(
     // Helpers
     // ------------------------------------------------------------------
 
-    private fun dispatch(agent: Agent, roomId: String?, rolePrompt: String, userMessage: String) =
-        // AgentDispatch holds the Working badge + injects knowledge;
-        // it is a suspend fun, so callers must be in a coroutine (all
-        // run* methods are suspend).
-        agentDispatch
-
+    // AgentDispatch holds the Working badge + injects knowledge.
     private suspend fun dispatch(agent: Agent, roomId: String?, rolePrompt: String, userMessage: String) =
         agentDispatch.dispatch(agent.id, roomId, rolePrompt, userMessage)
 
@@ -479,23 +489,5 @@ class CollaborationUseCase(
                 createdAtMillis = System.currentTimeMillis(),
             ),
         )
-    }
-
-    companion object {
-        const val COMMANDER_DECOMPOSE_ROLE =
-            "You are the commander agent. Break the task below into a short numbered list of " +
-                "sub-tasks, one per line, in the format '1. ...'. Do not do the work yourself, " +
-                "only decompose it. Keep each sub-task short and self-contained."
-        const val COMMANDER_SUMMARY_ROLE =
-            "You are the commander agent. Summarize the sub-task results below into one final " +
-                "answer for the original task. Mention any sub-task that failed instead of " +
-                "inventing its result."
-        const val RELAY_ROLE =
-            "You are one agent in a relay chain. Improve and continue the work below — build on " +
-                "what the previous agent produced, do not start over, and do not repeat it verbatim."
-        const val REVIEWER_ROLE =
-            "You are the reviewer (not the author). Review the draft below. Reply with exactly " +
-                "one verdict word on the first line — APPROVE or CHANGES — then a short note " +
-                "explaining why. Do not rewrite the draft yourself."
     }
 }
