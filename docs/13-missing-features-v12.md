@@ -474,9 +474,11 @@ build on Group A's remote commits.
   — **FAILED**, one Kotlin error: `PollScreen.kt:125` passed
   `List<PollVoteEntity>` to `tallyVotes()` which expects
   `List<PollVote>` (domain model).
-- Push 3 fix: commit TBD — the vote rows are mapped to the domain
-  `PollVote` at the UI boundary before tallying.
-  Run TBD.
+- Push 3 fix: commit `91ecab70608f919592157aaa606868ead38c7cf4` —
+  the vote rows are mapped to the domain `PollVote` at the UI
+  boundary before tallying.
+  Run 19 (https://github.com/switchchange/Agent-Workspace/actions/runs/48708738601),
+  job `149726412084` "Build Debug APK" — **completed success**.
 
 ## Not verified / open (Group B — do not claim otherwise)
 
