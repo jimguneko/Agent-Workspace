@@ -163,6 +163,8 @@ class MainActivity : FragmentActivity() {
                     ticketDao = ticketDao,
                     keepAliveUseCase = keepAliveUseCase,
                     monitorUseCase = monitorUseCase,
+                    adapterRegistry = adapterRegistry,
+                    apiKeyStore = apiKeyStore,
                 )
             }
         }
@@ -200,6 +202,8 @@ private fun AppLockGate(
     ticketDao: TicketDao,
     keepAliveUseCase: KeepAliveUseCase,
     monitorUseCase: MonitorUseCase,
+    adapterRegistry: AdapterRegistry,
+    apiKeyStore: ApiKeyStore,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -268,6 +272,8 @@ private fun AppLockGate(
                 ticketDao = ticketDao,
                 keepAliveUseCase = keepAliveUseCase,
                 monitorUseCase = monitorUseCase,
+                adapterRegistry = adapterRegistry,
+                apiKeyStore = apiKeyStore,
                 lockState = lockState,
                 biometricAvailable = biometricAvailable,
                 onLockOverlayChange = { overlay = it },
@@ -351,6 +357,8 @@ private fun AppNav(
     ticketDao: TicketDao,
     keepAliveUseCase: KeepAliveUseCase,
     monitorUseCase: MonitorUseCase,
+    adapterRegistry: AdapterRegistry,
+    apiKeyStore: ApiKeyStore,
     lockState: AppLockState?,
     biometricAvailable: Boolean,
     onLockOverlayChange: (LockOverlay) -> Unit,
