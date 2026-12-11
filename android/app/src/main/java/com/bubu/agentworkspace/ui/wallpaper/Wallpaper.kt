@@ -158,13 +158,14 @@ object WallpaperSettings {
 
 
 /**
- * Kartu sedikit tembus pandang (v1.2.3 poin 1): saat wallpaper
- * aktif, surface kartu alpha 0.92 supaya wallpaper terasa di
- * seluruh layar, bukan hanya di pinggir. Wallpaper sendiri
- * sangat samar (tengah terang) dan opacity latar maks 80%,
- * jadi kontras teks di atas kartu 0.92 tetap tinggi. Dialog
- * lebih opak (0.96) karena berisi form. Tanpa wallpaper,
- * kartu kembali opak penuh (alpha 1).
+ * Kartu sedikit tembus pandang (v1.2.3 poin 1, diperkuat
+ * v1.5.2 poin 2): saat wallpaper aktif, surface kartu alpha
+ * 0.85 supaya wallpaper lebih terasa, termasuk di layar lebar
+ * yang kartunya besar. Wallpaper sendiri sangat samar (tengah
+ * terang) dan opacity latar maks 80%, jadi kontras teks di
+ * atas kartu 0.85 tetap tinggi. Dialog lebih opak (0.92)
+ * karena berisi form. Tanpa wallpaper, kartu kembali opak
+ * penuh (alpha 1).
  */
 val LocalCardAlpha = compositionLocalOf { 1f }
 val LocalDialogAlpha = compositionLocalOf { 1f }
@@ -245,8 +246,8 @@ fun WallpaperBackground(
         }
         val wallpaperActive = option != null && opacity > 0f
         CompositionLocalProvider(
-            LocalCardAlpha provides if (wallpaperActive) 0.92f else 1f,
-            LocalDialogAlpha provides if (wallpaperActive) 0.96f else 1f,
+            LocalCardAlpha provides if (wallpaperActive) 0.85f else 1f,
+            LocalDialogAlpha provides if (wallpaperActive) 0.92f else 1f,
         ) {
             content()
         }

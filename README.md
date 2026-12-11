@@ -18,7 +18,7 @@ Private, multi-agent task management and ticketing system with a real-time mobil
 - **Remote Mode (Tailscale):** FastAPI + PostgreSQL backend over Tailscale (`docker compose up -d --build`), configurable in **Settings** (Server URL, Room ID, 4-digit Argon2 PIN join with 5-attempt/15-min lockout, `/health` test).
 - **Custom Server Mode:** Point the mobile app to any self-hosted custom FastAPI base URL.
 
-## Key Features (v1.5.1)
+## Key Features (v1.5.2)
 
 - **Dashboard (Max 20 Agents):** Pre-seeded sample workspace (3 humans + 10 AI agents + 3 channels + 5 sample tickets), Add & Edit Agent dialogs (Keystore API key or isolated WebView Login, model/voice/avatar override, role prompt, per-account proxy with auth, Moderator & self-approve flags), WebView `Logged In / Session Expired / Paused` indicators, 1-tap Ping test, Smart Switch, and Broadcast fan-out.
 - **Office (Phone-Responsive Chat, Collaboration, Polls & Task Board):**
@@ -27,7 +27,7 @@ Private, multi-agent task management and ticketing system with a real-time mobil
   - `@mention` routing (`@ai`, `@all`, `@openai`/`@muse_web`/`@suno`/`@runway`/etc., `@AgentName`), Commander Delegation, A2A Relay, Parallel Discussion, 4-Eyes Review Flow, and Team Polls.
   - Guarded 7-state Kanban Task Board (`OPEN -> CLAIMED -> IN_PROGRESS -> BLOCKED -> REVIEW -> DONE -> STAMPED`) with workflow approval gating and FIFO Queue execution.
 - **Monitor, Session & Settings:** Counts-only token/call/error usage telemetry, Biometric/PIN App Lock (auto-relock after 60s background), Keep-Alive heartbeat service (default OFF), bilingual ID/EN toggle, 20 translucent background wallpapers, VPN & public IP check, WIB Morning Briefing scheduler, and local Audit Log stream. See `docs/18-v140-phase2-audit-phase3-webview-phase4-media.md`.
-- **Enterprise (v1.5.0, Settings -> Enterprise):** passphrase-encrypted backup & LAN sync (QR/manual), proxy pool with health test + per-agent assignment, session cookie import/export (masked, confirm-to-copy), scheduled persistent notifications (boot-safe), Auto-Approve (default OFF) + editable danger keywords (ID/EN) with audit, External API Agent test connection, Skills duplicate. See `docs/19-enterprise-features-v150.md`. v1.5.1: Settings/Enterprise fully follow the in-app ID/EN toggle (no mixed language), Enterprise split into swipeable section chips, wallpaper default opacity raised 35% -> 55% with a one-time migration that never overwrites a user-set value. See `docs/20-v151-revisi-3-poin.md`.
+- **Enterprise (v1.5.0, Settings -> Enterprise):** passphrase-encrypted backup & LAN sync (QR/manual), proxy pool with health test + per-agent assignment, session cookie import/export (masked, confirm-to-copy), scheduled persistent notifications (boot-safe), Auto-Approve (default OFF) + editable danger keywords (ID/EN) with audit, External API Agent test connection, Skills duplicate. See `docs/19-enterprise-features-v150.md`. v1.5.1: Settings/Enterprise fully follow the in-app ID/EN toggle (no mixed language), Enterprise split into swipeable section chips, wallpaper default opacity raised 35% -> 55% with a one-time migration that never overwrites a user-set value. See `docs/20-v151-revisi-3-poin.md`. v1.5.2: Enterprise form input survives switching section chips (state hoisted to screen level; sensitive values stay in memory only), cards slightly more translucent (alpha 0.85, dialogs 0.92) so the wallpaper shows more on wide screens. See `docs/21-v152-revisi-2-poin.md`.
 
 ## Quick Start — Backend (Docker Compose)
 

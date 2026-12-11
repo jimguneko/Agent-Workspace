@@ -83,6 +83,32 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
     var pendingExport by remember { mutableStateOf<ByteArray?>(null) }
     var pendingImportPass by remember { mutableStateOf("") }
 
+    // v1.5.2 poin 1: SEMUA isian form tiap bagian diangkat ke tingkat
+    // layar (bukan di dalam if(section==...)), jadi pindah chip lalu
+    // kembali tidak menghilangkan isian yang belum disimpan. Nilai
+    // sensitif (passphrase, kata sandi proxy, cookie) hanya hidup di
+    // memori layar ini: tidak di-log, tidak disimpan permanen tanpa
+    // aksi simpan Master, dan hilang saat layar ditutup.
+    var pName by remember { mutableStateOf("") }
+    var pType by remember { mutableStateOf("HTTP") }
+    var pHost by remember { mutableStateOf("") }
+    var pPort by remember { mutableStateOf("") }
+    var pUser by remember { mutableStateOf("") }
+    var pPass by remember { mutableStateOf("") }
+    // Pilihan agen per kartu proxy (proxyId -> agentId).
+    var proxyAssignAgentId by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var cookieInput by remember { mutableStateOf("") }
+    var cookiePicked by remember { mutableStateOf<AgentEntity?>(null) }
+    var confirmCopy by remember { mutableStateOf(false) }
+    var showCookie by remember { mutableStateOf(false) }
+    var nTitle by remember { mutableStateOf("") }
+    var nBody by remember { mutableStateOf("") }
+    var nDelay by remember { mutableStateOf("60") }
+    var nDaily by remember { mutableStateOf(false) }
+    // null = belum diedit Master, pakai nilai tersimpan dari state.
+    var keywordsEdit by remember { mutableStateOf<String?>(null) }
+    val keywords = keywordsEdit ?: state.dangerKeywordsCsv
+
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = pendingExport
         if (uri != null && bytes != null) {
@@ -201,12 +227,6 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
 
             // 2. Proxy pool
             if (section == 1) item {
-                var pName by remember { mutableStateOf("") }
-                var pType by remember { mutableStateOf("HTTP") }
-                var pHost by remember { mutableStateOf("") }
-                var pPort by remember { mutableStateOf("") }
-                var pUser by remember { mutableStateOf("") }
-                var pPass by remember { mutableStateOf("") }
                 SectionCard(t("2. Kumpulan Proxy", "2. Proxy Pool")) {
                     Text(
                         t("Proxy HTTP/SOCKS5 bersama. Kata sandi tersimpan terenkripsi di Keystore, tidak tampil. Pasang ke agen tertentu; panggilan API agen itu lewat proxy ini. Proxy WebView bersifat global selama agen aktif (batasan AndroidX).",
@@ -244,7 +264,11 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                         OutlinedButton(onClick = { viewModel.applyWebViewProxy(proxy) }) { Text(t("Pakai di WebView", "Use in WebView")) }
                         OutlinedButton(onClick = { viewModel.deleteProxy(proxy) }) { Text(t("Hapus", "Delete")) }
                     }
-                    AgentPicker(state.agents, isIndonesian, t("Pasang ke agen", "Assign to agent")) { agent ->
+                    AgentPicker(state.agents, isIndonesian, t("Pasang ke agen", "Assign to agent"),
+                        selectedId = proxyAssignAgentId[proxy.id],
+                        onSelectedChange = { agent ->
+                            proxyAssignAgentId = proxyAssignAgentId + (proxy.id to agent.id)
+                        }) { agent ->
                         viewModel.assignProxy(agent, proxy)
                     }
                 }
@@ -257,10 +281,6 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
 
             // 3. Cookie import/export
             if (section == 2) item {
-                var cookieInput by remember { mutableStateOf("") }
-                var picked by remember { mutableStateOf<AgentEntity?>(null) }
-                var confirmCopy by remember { mutableStateOf(false) }
-                var showCookie by remember { mutableStateOf(false) }
                 SectionCard(t("3. Impor/Ekspor Cookie Sesi", "3. Session Cookie Import/Export")) {
                     Text(
                         t("⚠️ Cookie = kunci masuk akun tanpa password. Sangat sensitif: jangan bagikan, jangan tempel di chat. Tersimpan terenkripsi.",
@@ -268,8 +288,10 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
                     AgentPicker(state.agents.filter { it.provider == "MUSE_WEB" }, isIndonesian,
-                        t("Agen WebView", "WebView agent")) { picked = it }
-                    picked?.let { agent ->
+                        t("Agen WebView", "WebView agent"),
+                        selectedId = cookiePicked?.id,
+                        onSelectedChange = { cookiePicked = it }) { cookiePicked = it }
+                    cookiePicked?.let { agent ->
                         Text(agent.name, style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { showCookie = false; viewModel.exportCookie(agent) }) {
@@ -320,10 +342,6 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
 
             // 4. Scheduled notifications
             if (section == 3) item {
-                var nTitle by remember { mutableStateOf("") }
-                var nBody by remember { mutableStateOf("") }
-                var nDelay by remember { mutableStateOf("60") }
-                var nDaily by remember { mutableStateOf(false) }
                 SectionCard(t("4. Notifikasi Terjadwal", "4. Scheduled Notifications")) {
                     Text(
                         t("Pengingat tugas/balasan agen lewat WorkManager, selamat dari mulai ulang perangkat. Aplikasi akan meminta izin notifikasi.",
@@ -360,7 +378,6 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
 
             // 5. Auto-approve & safety
             if (section == 4) item {
-                var keywords by remember(state.dangerKeywordsCsv) { mutableStateOf(state.dangerKeywordsCsv) }
                 SectionCard(t("5. Persetujuan Otomatis & Aturan Keamanan", "5. Auto-Approve & Safety Rules")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -374,7 +391,7 @@ fun EnterpriseScreen(viewModel: EnterpriseViewModel, isIndonesian: Boolean = tru
                         Switch(checked = state.autoApprove, onCheckedChange = { viewModel.setAutoApprove(it) })
                     }
                     OutlinedTextField(
-                        value = keywords, onValueChange = { keywords = it },
+                        value = keywords, onValueChange = { keywordsEdit = it },
                         label = { Text(t("Kata bahaya (pisah koma)", "Danger keywords (comma separated)")) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -440,10 +457,14 @@ private fun AgentPicker(
     agents: List<AgentEntity>,
     isIndonesian: Boolean,
     label: String,
+    selectedId: String? = null,
+    onSelectedChange: (AgentEntity) -> Unit = {},
     onPick: (AgentEntity) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var picked by remember(agents) { mutableStateOf(agents.firstOrNull()) }
+    // v1.5.2: pilihan dikendalikan pemanggil (state tingkat layar)
+    // supaya tidak ter-reset saat pindah chip bagian.
+    val picked = agents.firstOrNull { it.id == selectedId } ?: agents.firstOrNull()
     if (agents.isEmpty()) {
         Text(if (isIndonesian) "Tidak ada agen." else "No agents.", style = MaterialTheme.typography.bodySmall)
         return
@@ -458,7 +479,7 @@ private fun AgentPicker(
             )
             ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 agents.forEach { agent ->
-                    DropdownMenuItem(text = { Text(agent.name) }, onClick = { picked = agent; expanded = false })
+                    DropdownMenuItem(text = { Text(agent.name) }, onClick = { onSelectedChange(agent); expanded = false })
                 }
             }
         }
