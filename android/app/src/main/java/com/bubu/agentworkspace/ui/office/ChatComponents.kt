@@ -139,6 +139,11 @@ fun StickyComposer(
     onAttachTicket: () -> Unit,
     pendingAttachment: ComposerAttachment? = null,
     onPendingAttachmentConsumed: () -> Unit = {},
+    /** Smart Switch (v1.2 item 6): null = no button (callers that do not have agents). */
+    onSmartSwitch: (() -> Unit)? = null,
+    /** Agent NAME to @-mention into the text (set by Smart Switch); consumed once. */
+    insertMention: String? = null,
+    onInsertMentionConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var text by remember { mutableStateOf("") }
@@ -147,6 +152,13 @@ fun StickyComposer(
         pendingAttachment?.let {
             if (it !in attachments) attachments = attachments + it
             onPendingAttachmentConsumed()
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(insertMention) {
+        insertMention?.let {
+            val mention = "@$it "
+            if (!text.contains(mention)) text += mention
+            onInsertMentionConsumed()
         }
     }
     Column(modifier.fillMaxWidth().padding(8.dp)) {
@@ -183,6 +195,12 @@ fun StickyComposer(
         Row {
             TextButton(onClick = onAttachFile) { Text("📎 File") }
             TextButton(onClick = onAttachTicket) { Text("🎫 Ticket") }
+            // Smart Switch (v1.2 item 6): @-mention the agent with the
+            // most remaining quota. The pick + its reason are shown as
+            // a notice above the tabs by the ViewModel.
+            onSmartSwitch?.let { switch ->
+                TextButton(onClick = switch) { Text("⚡ Smart Switch") }
+            }
             // v1 bug (docs/10 §4.1): + Task with blank text added an empty
             // "Attached:" row. Disabled until there is draft text to turn
             // into a task, and guarded in the click handler too.

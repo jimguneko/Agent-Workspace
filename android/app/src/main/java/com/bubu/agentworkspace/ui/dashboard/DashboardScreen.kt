@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.ui.monitor.quotaResetCountdown
+import kotlinx.coroutines.delay
 
 /**
  * Agent Management Dashboard (spec §4A): slot limit, Add Account,
@@ -58,10 +61,20 @@ fun DashboardScreen(
 ) {
     val agents by viewModel.agents.collectAsState()
     val workingAgentIds by viewModel.workingAgentIds.collectAsState()
+    val smartPickId by viewModel.smartPickId.collectAsState()
     val pendingCount by viewModel.pendingCount.collectAsState()
     val message by viewModel.message.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
     var agentToDelete by remember { mutableStateOf<Agent?>(null) }
+    // Quota reset countdown (v1.2 item 6): ticks once a minute so the
+    // "resets in …" text stays live; "—" when no reset is set.
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
 
     LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -75,6 +88,8 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = { viewModel.refresh() }) { Text("Refresh") }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { viewModel.smartSwitch() }) { Text("Smart Switch") }
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { showAdd = true }, enabled = agents.size < DashboardViewModel.MAX_AGENTS) {
                     Text("Add Account")
@@ -99,6 +114,8 @@ fun DashboardScreen(
             AgentCard(
                 agent = agent,
                 isWorking = workingAgentIds.contains(agent.id),
+                isSmartPick = smartPickId == agent.id,
+                nowMillis = nowMillis,
                 onOpen = { onOpenAgent(agent.id) },
                 onEdit = { onOpenAgent(agent.id) },
                 onDelete = { agentToDelete = agent },
@@ -143,6 +160,8 @@ fun DashboardScreen(
 private fun AgentCard(
     agent: Agent,
     isWorking: Boolean = false,
+    isSmartPick: Boolean = false,
+    nowMillis: Long = System.currentTimeMillis(),
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -168,6 +187,13 @@ private fun AgentCard(
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(agent.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (isSmartPick) {
+                            Text(
+                                "★ Smart pick",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }
                         if (isWorking) {
                             Text(
                                 "● Working",
@@ -184,13 +210,31 @@ private fun AgentCard(
                     )
                 }
             }
-            agent.quotaFraction?.let { fraction ->
+            // Compact quota progress bar (v1.2 item 6): used/limit +
+            // percent, live reset countdown, "—" when no reset is set.
+            // A bar only renders when a limit is set; an agent with no
+            // limit shows its used count (unlimited) or "—" when it has
+            // no quota data at all — never a fake bar.
+            val resetText = quotaResetCountdown(agent.quotaResetsAtMillis, nowMillis)
+                ?.let { " • $it" } ?: " • reset: —"
+            val limit = agent.quotaLimit
+            if (limit != null && limit > 0) {
+                val fraction = agent.quotaFraction ?: 0f
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                 Text(
-                    "Quota: ${agent.quotaUsed} / ${agent.quotaLimit ?: "?"}",
+                    "Quota: ${agent.quotaUsed} / $limit (${(fraction * 100).toInt()}%)$resetText",
                     style = MaterialTheme.typography.bodySmall,
                 )
+            } else if (agent.quotaUsed > 0 || agent.quotaResetsAtMillis != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Quota used: ${agent.quotaUsed} (unlimited)$resetText",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                Spacer(Modifier.height(8.dp))
+                Text("Quota: —", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

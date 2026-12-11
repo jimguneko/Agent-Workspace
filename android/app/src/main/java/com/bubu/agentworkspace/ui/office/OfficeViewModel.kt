@@ -28,6 +28,7 @@ import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.usecase.AgentDispatch
 import com.bubu.agentworkspace.domain.usecase.AuditLogger
 import com.bubu.agentworkspace.domain.usecase.MentionParser
+import com.bubu.agentworkspace.domain.usecase.SmartSwitchUseCase
 import com.bubu.agentworkspace.domain.usecase.TicketQueueUseCase
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -68,6 +69,10 @@ data class OfficeUiState(
     val replyToId: String? = null,
     val error: String? = null,
     val notice: String? = null,
+    /** Smart Switch pick (v1.2 item 6): agent NAME to @-mention in the
+     *  composer, so the next message goes to the agent with the most
+     *  remaining quota. Null when no pick was made. */
+    val smartSwitchMention: String? = null,
     val currentRole: Role = Role.MEMBER,
     val currentUserId: String = "",
 )
@@ -568,6 +573,35 @@ class OfficeViewModel @Inject constructor(
 
     fun clearNotice() {
         _state.value = _state.value.copy(notice = null)
+    }
+
+    /**
+     * Smart Switch (v1.2 item 6): pick the agent with the most
+     * remaining quota (SmartSwitchUseCase rule) and @-mention it in
+     * the composer, so the next message is dispatched to that agent
+     * via the normal @mention path. When no agent has quota data,
+     * the notice says so instead of picking one at random.
+     */
+    fun smartSwitch() {
+        when (val pick = SmartSwitchUseCase.pickBest(_state.value.agents)) {
+            is SmartSwitchUseCase.Pick.AgentPick -> {
+                val remaining = pick.remaining?.let { "$it quota left" } ?: "unlimited quota"
+                _state.value = _state.value.copy(
+                    smartSwitchMention = pick.agent.name,
+                    notice = "Smart Switch: @${pick.agent.name} ($remaining)",
+                )
+            }
+            is SmartSwitchUseCase.Pick.NoQuotaData -> {
+                _state.value = _state.value.copy(
+                    smartSwitchMention = null,
+                    notice = "Smart Switch: no agent has quota data — cannot pick",
+                )
+            }
+        }
+    }
+
+    fun clearSmartSwitchMention() {
+        _state.value = _state.value.copy(smartSwitchMention = null)
     }
 
     private fun TicketEntity.toDomainTicket(): Ticket = Ticket(

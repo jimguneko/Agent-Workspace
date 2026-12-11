@@ -99,6 +99,11 @@ fun OfficeScreen(
                             if (state.tickets.isEmpty()) onAttachTicket()
                             else showTicketPicker = true
                         },
+                        // Smart Switch (v1.2 item 6): @-mention the agent
+                        // with the most remaining quota into the composer.
+                        onSmartSwitch = { viewModel.smartSwitch() },
+                        insertMention = state.smartSwitchMention,
+                        onInsertMentionConsumed = { viewModel.clearSmartSwitchMention() },
                         pendingAttachment = pendingAttachment ?: ticketAttachment,
                         onPendingAttachmentConsumed = {
                             onPendingAttachmentConsumed()

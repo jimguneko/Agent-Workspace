@@ -11,6 +11,7 @@ import com.bubu.agentworkspace.di.AdapterRegistry
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.domain.usecase.SmartSwitchUseCase
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
 import com.bubu.agentworkspace.security.ApiKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -52,6 +53,38 @@ class DashboardViewModel @Inject constructor(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    /**
+     * Smart Switch pick (v1.2 item 6): the agent id with the most
+     * remaining quota, or null when no pick was made (yet). The card
+     * of the picked agent shows a "Smart pick" badge. The pick is a
+     * suggestion for the next task — it changes no quota or status.
+     */
+    private val _smartPickId = MutableStateFlow<String?>(null)
+    val smartPickId: StateFlow<String?> = _smartPickId.asStateFlow()
+
+    /**
+     * Smart Switch: select the agent with the highest remaining quota
+     * (SmartSwitchUseCase rule — unlimited beats finite, ties break by
+     * most recent last seen). When no agent has any quota data, the
+     * message says so instead of picking one at random.
+     */
+    fun smartSwitch() {
+        when (val pick = SmartSwitchUseCase.pickBest(agents.value)) {
+            is SmartSwitchUseCase.Pick.AgentPick -> {
+                _smartPickId.value = pick.agent.id
+                _message.value = if (pick.remaining == null) {
+                    "Smart Switch: ${pick.agent.name} (unlimited quota)"
+                } else {
+                    "Smart Switch: ${pick.agent.name} (${pick.remaining} quota left)"
+                }
+            }
+            is SmartSwitchUseCase.Pick.NoQuotaData -> {
+                _smartPickId.value = null
+                _message.value = "Smart Switch: no agent has quota data — cannot pick"
+            }
+        }
+    }
 
     init {
         refresh()

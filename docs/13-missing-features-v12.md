@@ -347,6 +347,54 @@ build on Group A's remote commits.
   bad-status 400). Suite total now **40 discoverable + 8
   standalone = 48 passing** (was 35).
 
+## Item 6 — Smart Account Switching & Quota Display — Done
+
+- Rule (pure, documented in the code):
+  `domain/usecase/SmartSwitchUseCase.kt` — `pickBest(agents)`:
+  remaining = `quotaLimit - quotaUsed` (floored at 0);
+  `quotaLimit == null` or `<= 0` counts as UNLIMITED and beats any
+  finite remaining quota; ties break by most recent `lastSeenAtMillis`
+  (null = oldest). An agent has quota data when `quotaLimit != null`
+  OR `quotaUsed > 0` OR `quotaResetsAtMillis != null`; when NO agent
+  has quota data at all the result is `NoQuotaData` — the button says
+  so instead of picking at random.
+- Dashboard: "Smart Switch" button in the header row
+  (`ui/dashboard/DashboardScreen.kt` + `DashboardViewModel.kt`
+  `smartSwitch()` / `smartPickId`); the picked card shows a
+  "★ Smart pick" badge and the message names the agent + its
+  remaining quota ("unlimited quota" / "N quota left" /
+  "no agent has quota data — cannot pick"). The pick changes no
+  quota or status — it is a suggestion for the next task.
+- AgentCard quota bar (verified: it renders now): when a limit is
+  set — `LinearProgressIndicator` + "Quota: used / limit (pct%)";
+  unlimited with usage — "Quota used: N (unlimited)"; no quota data
+  at all — "Quota: —" (never a fake bar). Reset countdown reuses
+  `quotaResetCountdown` (`ui/monitor/MonitorScreen.kt`,
+  "resets in 2h 14m" / "resets in 14m" / "resetting…") with a
+  60-second ticker (`LaunchedEffect` + `delay(60_000)`) so the text
+  stays live; " • reset: —" when `quotaResetsAtMillis` is unset.
+  The same live ticker was added to `MonitorScreen` (its countdown
+  was previously computed once at composition).
+- Office composer: "⚡ Smart Switch" button in `StickyComposer`
+  (`ui/office/ChatComponents.kt`, optional param so other callers
+  are unaffected); `OfficeViewModel.smartSwitch()` picks via the
+  same rule and @-mentions the agent's name into the composer text
+  (`smartSwitchMention` state, consumed once), so the next message
+  dispatches to that agent via the normal @mention path; the pick +
+  reason show as a notice above the tabs.
+- Backend: quota fields already existed on the `agents` table
+  (`backend/app/models/core.py`: `quota_limit` / `quota_used` /
+  `quota_resets_at`) and `GET /api/v1/agents/{id}/usage` already
+  existed (`backend/app/api/monitor.py`) — verified, not re-created.
+  `GET /api/v1/agents/{id}` (`backend/app/api/office.py`) now
+  returns the quota fields + status/last_seen_at (404 when the
+  agent does not exist; no token value is ever returned).
+- Backend tests: `backend/tests/test_quota.py` — 7 tests (agent
+  detail 401/404, quota fields incl. null reset, unlimited agent,
+  usage 401, usage counts-only over 7d/1d with exact aggregates,
+  response key set). Suite total now **47 discoverable + 8
+  standalone = 55 passing** (was 48).
+
 ## Group B — Push + Actions (per item)
 
 - Push 1 (item 5): commit `00faeb57cce3f6e3a326a31325d8b6b2203e65f4` (141 files),
@@ -358,10 +406,16 @@ build on Group A's remote commits.
   `CollaborationViewModel.runInScope` declaring its block as
   `() -> String` while the lambdas return Unit on the early-return
   path.
-- Push 1 fix: commit TBD — the bogus helper is deleted (one suspend
+- Push 1 fix: commit `d9759f8a4a68dc7a529d6e92a0d321a23c9105dd` —
+  the bogus non-suspend `dispatch` helper is deleted (one suspend
   `dispatch` remains), the role constants moved into the single top
   companion object, `runInScope` block is now `() -> Unit`.
-  Run TBD.
+  (One push attempt was interrupted by a service restart mid-push;
+  remote main was still `00faeb57`, so the push was re-run cleanly.)
+  Run 16 (https://github.com/switchchange/Agent-Workspace/actions/runs/48706464408),
+  job `149718790613` "Build Debug APK" — **completed success**.
+
+- Push 2 (item 6): commit TBD, run TBD.
 
 ## Not verified / open (Group B — do not claim otherwise)
 

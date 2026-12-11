@@ -16,14 +16,19 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.MonitorSummary
 import com.bubu.agentworkspace.domain.model.UsageRange
 import java.text.NumberFormat
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 
 /** Formats a quota-reset countdown, e.g. "resets in 2h 14m". Null when unknown. */
 fun quotaResetCountdown(resetsAtMillis: Long?, nowMillis: Long = System.currentTimeMillis()): String? {
@@ -39,6 +44,15 @@ fun quotaResetCountdown(resetsAtMillis: Long?, nowMillis: Long = System.currentT
 fun MonitorScreen(viewModel: MonitorViewModel, roomId: String, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsState()
     val range by viewModel.range.collectAsState()
+    // Quota reset countdown (v1.2 item 6): ticks once a minute so the
+    // "resets in …" text stays live; "—" when no reset is set.
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
     Column(modifier.padding(16.dp)) {
         Text("Monitor", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
@@ -59,7 +73,7 @@ fun MonitorScreen(viewModel: MonitorViewModel, roomId: String, modifier: Modifie
                 Text("Total tokens: ${NumberFormat.getInstance().format(s.monitor.totalTokens)}  •  Messages: ${s.monitor.totalMessages}  •  Errors: ${s.monitor.totalErrors}")
                 Spacer(Modifier.height(12.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(s.monitor.agents) { summary -> AgentUsageCard(summary) }
+                    items(s.monitor.agents) { summary -> AgentUsageCard(summary, nowMillis) }
                 }
             }
         }
@@ -67,7 +81,7 @@ fun MonitorScreen(viewModel: MonitorViewModel, roomId: String, modifier: Modifie
 }
 
 @Composable
-fun AgentUsageCard(summary: MonitorSummary) {
+fun AgentUsageCard(summary: MonitorSummary, nowMillis: Long = System.currentTimeMillis()) {
     val usage = summary.usage
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
@@ -81,8 +95,8 @@ fun AgentUsageCard(summary: MonitorSummary) {
                 val fraction = summary.quotaUsed.toFloat() / limit.coerceAtLeast(1)
                 LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 Text(
-                    "Quota ${summary.quotaUsed} / $limit" +
-                        (quotaResetCountdown(summary.quotaResetsAtMillis)?.let { " • $it" } ?: ""),
+                    "Quota ${summary.quotaUsed} / $limit (${(fraction.coerceIn(0f, 1f) * 100).toInt()}%)" +
+                        (quotaResetCountdown(summary.quotaResetsAtMillis, nowMillis)?.let { " • $it" } ?: " • reset: —"),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(6.dp))

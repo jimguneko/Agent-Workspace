@@ -526,17 +526,38 @@ async def set_webhook(agent_id: uuid.UUID, body: SetWebhookRequest,
 @router.get("/agents/{agent_id}")
 async def agent_detail(agent_id: uuid.UUID, user: dict = Depends(get_current_user)):
     """Agent Detail + performance recap (docs/04 §5). Aggregates only;
-    no token value, no webhook secret, no message content."""
+    no token value, no webhook secret, no message content.
+    v1.2 (Group B item 6): returns the agent's quota fields too
+    (quota_limit / quota_used / quota_resets_at), so the Dashboard
+    quota bar + Smart Switch have a Remote source. 404 when the
+    agent does not exist."""
     session = _require_session()
     async with session:
+        result = await session.execute(
+            select(Agent).where(Agent.id == agent_id))
+        agent = result.scalars().first()
+        if agent is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail="Agent not found")
         result = await session.execute(
             select(AgentToken).where(
                 AgentToken.agent_id == agent_id, AgentToken.revoked_at.is_(None)))
         has_token = result.scalars().first() is not None
-        return {"agent_id": str(agent_id), "has_server_token": has_token,
-                "note": "Full detail (channels/tasks/usage/activity) is "
-                        "assembled from the agents/tickets/usage tables in "
-                        "the full app; see docs/05."}
+        return {
+            "agent_id": str(agent.id), "name": agent.name,
+            "provider": agent.provider, "status": agent.status,
+            "quota_limit": agent.quota_limit, "quota_used": agent.quota_used,
+            "quota_resets_at": agent.quota_resets_at.isoformat()
+                if agent.quota_resets_at else None,
+            "last_seen_at": agent.last_seen_at.isoformat()
+                if agent.last_seen_at else None,
+            "can_self_approve": agent.can_self_approve,
+            "webhook_url": agent.webhook_url,
+            "has_server_token": has_token,
+            "note": "Full detail (channels/tasks/usage/activity) is "
+                    "assembled from the agents/tickets/usage tables in "
+                    "the full app; see docs/05.",
+        }
 
 
 # ---------------------------------------------------------------------------
