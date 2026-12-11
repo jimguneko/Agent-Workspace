@@ -48,7 +48,7 @@ object LanguageSettings {
         val locales = when (language) {
             INDONESIAN -> LocaleListCompat.forLanguageTags("in")
             ENGLISH -> LocaleListCompat.forLanguageTags("en")
-            else -> LocaleListCompat.getEmpty()
+            else -> LocaleListCompat.create()
         }
         AppCompatDelegate.setApplicationLocales(locales)
     }

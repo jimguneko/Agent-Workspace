@@ -514,13 +514,12 @@ class OfficeViewModel @Inject constructor(
             }
             refreshWaitingNames()
 
-            val infoError = if (resolution.unresolved.isNotEmpty()) {
+            val infoError2 = if (resolution.unresolved.isNotEmpty()) {
                 "Mention tidak dikenali: ${resolution.unresolved.joinToString(", ")} (gunakan @ai, @all, atau @NamaAgen)"
             } else {
                 null
             }
-            _state.value = _state.value.copy(replyToId = null, error = infoError)
-            // NOTE (merge): @mention dispatch already ran above via AgentDispatch
+            _state.value = _state.value.copy(replyToId = null, error = infoError2)
             // (v1.2 path). The v1.1 dispatchToAgents() below is retained but
             // NOT called here — calling both would reply twice per agent.
         }
