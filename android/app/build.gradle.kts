@@ -25,10 +25,29 @@ android {
         }
     }
 
+    signingConfigs {
+        create("debug") {
+            // Kunci debug TETAP (Master, 11 Des 2026): satu keystore untuk
+            // semua build CI, disimpan di GitHub Secrets — supaya APK debug
+            // bisa update langsung tanpa uninstall. BUKAN kunci release
+            // (docs/06): release tetap terpisah dan belum dibuat.
+            // Dipakai hanya bila env DEBUG_KEYSTORE_PATH diisi (oleh CI);
+            // build lokal tanpa env tetap memakai debug key bawaan AGP.
+            storeFile = System.getenv("DEBUG_KEYSTORE_PATH")?.let { file(it) }
+            storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("DEBUG_KEY_ALIAS")
+            keyPassword = System.getenv("DEBUG_KEY_PASSWORD")
+            storeType = "pkcs12"
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            // Debug pakai debug key bawaan — BOLEH beda dari release.
+            if (!System.getenv("DEBUG_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
+            // Debug pakai debug key bawaan bila env di atas kosong.
             // Yang wajib sama selamanya hanya key RELEASE.
         }
         release {
