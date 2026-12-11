@@ -243,7 +243,7 @@ class EnterpriseViewModel @Inject constructor(
             val rule = "${if (proxy.type == "SOCKS5") "socks" else "http"}://${proxy.host}:${proxy.port}"
             val config = ProxyConfig.Builder().addProxyRule(rule).build()
             controller.setProxyOverride(config, {}, {})
-            auditLogger.log("proxy.webview_applied", "owner", proxy.id, "proxy", proxy.name.take(60))
+            viewModelScope.launch { auditLogger.log("proxy.webview_applied", "owner", proxy.id, "proxy", proxy.name.take(60)) }
             notice(AppLanguage.t("Proxy WebView aktif: ${proxy.name} (global selama agen aktif).", "WebView proxy active: ${proxy.name} (global while agent is active)."))
         }
     }
