@@ -26,7 +26,10 @@ android {
     }
 
     signingConfigs {
-        create("debug") {
+        // NOTE: AGP sudah membuat SigningConfig "debug" bawaan — jadi di sini
+        // memakai getByName (mengubah yang ada), BUKAN create (akan error
+        // "Cannot add a SigningConfig with name 'debug'... already exists").
+        getByName("debug") {
             // Kunci debug TETAP (Master, 11 Des 2026): satu keystore untuk
             // semua build CI, disimpan di GitHub Secrets — supaya APK debug
             // bisa update langsung tanpa uninstall. BUKAN kunci release

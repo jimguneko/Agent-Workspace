@@ -262,3 +262,11 @@ Detail lengkap: `docs/12-pr2-merge-fix.md`.
 - Tidak ada token/password di file, memory, atau chat mana pun dalam
   pekerjaan ini (satu-satunya token yang disebut hanyalah nama +
   metadata PAT; nilainya tidak diketahui Muse).
+
+## 8. Phase 2 remainder — Groups D–E (11 Des 2026, resume)
+
+- Group D (item 9, Skills + Role Prompts): commit `69797c79`, run 48716907719 — **success**. Restored stash Skills UI (adapted: new `SkillDao.linksForSkill`), wired `settings/skills` route, role prompt editor in Agent Detail, skill templates injected into dispatch prompts. `docs/13-pr3-merge-fix.md` pushed in this commit.
+- Group E (item 17, custom avatars): commit `4df9f467`, run 48717630404 — **failure** (`MainActivity.kt:676` unresolved `reloadTick`); fix commit `a033836f`, run 48718245247 — **failure** (conflicting `val workingIds` duplicate); fix 2 commit `40f6c212`, run 48718855863 — **success** ✅.
+- Final APK (run 48718855863): artifact id `16489566063`, zip 19,448,809 bytes, expires 10 Jan 2027. Local `build/app-debug-phase2.apk` 69,175,081 bytes (~66 MB), 976 entries, 17 dex, versionName 1.2.0 / versionCode 3. All new-feature dex markers verified present.
+- Backend suite after resume: 59 discoverable OK + 8 standalone PASS = 67.
+- **PUSH HOLD (11 Des ~12:14 WIB):** parent is installing a fixed debug keystore (GitHub Secrets) + workflow changes; no pushes after `40f6c21`. docs/14-phase2-remainder.md + docs/13 Group D/E sections + this entry are local-only until the hold lifts. The APK above uses the OLD random debug key — Master needs ONE final uninstall before later updates can install over.
