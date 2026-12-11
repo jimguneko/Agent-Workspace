@@ -122,7 +122,16 @@ private fun PollCard(
 ) {
     val votes by viewModel.votesForPoll(poll.id).collectAsState(initial = emptyList())
     val options = poll.options()
-    val tally = tallyVotes(votes, options.size)
+    // Tally from the vote rows (mapped to the domain model at the boundary).
+    val tally = tallyVotes(
+        votes.map {
+            com.bubu.agentworkspace.domain.model.PollVote(
+                pollId = it.pollId, voterId = it.voterId, voterType = it.voterType,
+                optionIndex = it.optionIndex, votedAtMillis = it.votedAtMillis,
+            )
+        },
+        options.size,
+    )
     val closed = poll.status == PollStatus.CLOSED.name ||
         (poll.closesAtMillis != null && System.currentTimeMillis() >= poll.closesAtMillis)
     val myVote = votes.firstOrNull { it.voterId == currentUserId && it.voterType == "human" }?.optionIndex
