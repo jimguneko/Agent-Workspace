@@ -226,7 +226,20 @@ versionCode 2 → **3**. Package unchanged
 
 ## Push + Actions
 
-- Push: (fill in after push — commit hash, run id, conclusion)
+- Push 1: commit `47ffaec3cba195b102ae93b9dac34859745dee73` (130 files),
+  run 13 (https://github.com/switchchange/Agent-Workspace/actions/runs/48702075649)
+  — **FAILED**, 5 Kotlin errors: `MainActivity.kt:518-520`
+  (activity `@Inject` fields `auditLogDao`/`workingTracker`/`auditLogger`
+  used inside top-level `AppNav` — same mistake as PR #2) and
+  `AgentDetailScreen.kt:6` / `DashboardScreen.kt:6` (bad import
+  `androidx.compose.animation.core.infiniteTransition` — the API is
+  `rememberInfiniteTransition()`).
+- Push 2 (fix): commit `de9932308beefc1c8aba914c26373acbe114f27f` —
+  the three fields are now passed as parameters
+  `AppLockGate` → `AppNav` → `AgentDetailTab` (PR #2 pattern), and
+  the bad import was removed from both screens.
+  Run 14 (https://github.com/switchchange/Agent-Workspace/actions/runs/48703068312),
+  job `149707248635` "Build Debug APK" — **completed success**.
 - APK: NOT downloaded (a later group does that, per task).
 
 ## Not verified / open (do not claim otherwise)
