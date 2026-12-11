@@ -220,6 +220,38 @@ ticket picker dari tiket yang ada, + Task disabled saat teks kosong
   pertama, lockout, re-lock 60 detik, picker SAF, partial-access
   Android 14+. Uji di HP Master adalah verifikasi sesungguhnya.
 
+## 7. PR #2 merge + perbaikan build (11 Des 2026, run 10 HIJAU)
+
+Detail lengkap: `docs/12-pr2-merge-fix.md`.
+
+- PR #2 (jimguneko, "Audit v1.1 fixes: OpenAI adapter + API key, Solo
+  owner ADMIN + channel fix") disetujui Master; run pertamanya
+  `48690162866` GAGAL — 2 error Kotlin di `MainActivity.kt:487-488`
+  (Unresolved reference `adapterRegistry` / `apiKeyStore`). Klaim PR
+  bahwa build sudah terverifikasi ternyata salah: sebelum disetujui,
+  run itu `action_required`, tidak ada job yang jalan.
+- Merge PR #2 via API: commit `86c93d0745a7a20ebda8dea3ca9e390776b29c56`.
+  Akar masalah: dua field itu `@Inject` di `MainActivity`, tapi dipakai
+  di composable top-level `AppNav` yang tidak melihat field activity.
+- Perbaikan (commit `b7f9bbc8dc8e8eee384d613d25a940f0992b889a`):
+  hanya `MainActivity.kt`, +8 baris — `adapterRegistry` dan
+  `apiKeyStore` diteruskan sebagai parameter lewat `AppLockGate` →
+  `AppNav` → `SessionTab`, mengikuti pola parameter yang sudah ada.
+- **Run 10 SUKSES:** https://github.com/switchchange/Agent-Workspace/actions/runs/48697634066
+  — completed success, commit `b7f9bbc`
+- Artifact: `agent-workspace-debug-apk` id `16479497830`,
+  18.851.121 bytes (zip), berlaku sampai 10 Jan 2027
+- APK lokal: `build/app-debug.apk` (v1.1.0, versionCode 2 — tidak naik
+  versi, menimpa APK v1.1 lama), 65 MB, 975 entries, 15 dex.
+  Zip terpisah: `build/agent-workspace-debug-apk-v12.zip`
+  (zip v1.1 lama tetap ada).
+- Verifikasi marker di dex APK — semua ADA: `OpenAiAdapter`,
+  `ApiKeyStore`, `gpt-4o-mini`, `api.openai.com`, `belum tersedia`,
+  `Belum ada channel`, `AppLockManager`, `BiometricPrompt`.
+- `JobRunner` Solo masih `"no_adapter"` (sengaja, PR #2). Belum
+  terverifikasi di HP: tambah agent OpenAI + API key, chat dibalas
+  adapter, buat channel di fresh install, logout menghapus key.
+
 ## 6. Keamanan (kebijakan signing key, docs/06)
 
 - Keystore release **BELUM dibuat** — sengaja, Debug tidak butuhnya.
