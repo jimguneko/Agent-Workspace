@@ -116,6 +116,8 @@ import com.bubu.agentworkspace.ui.settings.NotebookViewModel
 import com.bubu.agentworkspace.ui.settings.SettingsScreen
 import com.bubu.agentworkspace.ui.settings.SettingsViewModel
 import com.bubu.agentworkspace.ui.settings.SkillsScreen
+import com.bubu.agentworkspace.ui.enterprise.EnterpriseScreen
+import com.bubu.agentworkspace.ui.enterprise.EnterpriseViewModel
 import com.bubu.agentworkspace.ui.settings.SkillsViewModel
 import com.bubu.agentworkspace.ai.webview.WebViewSessionManager
 import com.bubu.agentworkspace.domain.model.WebSessionStatus
@@ -566,6 +568,7 @@ private fun AppNav(
                     viewModel = vm,
                     onOpenNotebook = { navController.navigate("settings/notebook") },
                     onOpenSkills = { navController.navigate("settings/skills") },
+                    onOpenEnterprise = { navController.navigate("settings/enterprise") },
                     onOpenSession = { navController.navigate("session") },
                 )
             }
@@ -578,6 +581,10 @@ private fun AppNav(
                 val vm: SkillsViewModel = hiltViewModel()
                 LaunchedEffect(Unit) { vm.load("owner") }
                 SkillsScreen(viewModel = vm, isIndonesian = isId)
+            }
+            composable("settings/enterprise") {
+                val vm: EnterpriseViewModel = hiltViewModel()
+                EnterpriseScreen(viewModel = vm, isIndonesian = isId)
             }
             composable("agent/{agentId}") { backStackEntry ->
                 val agentId = backStackEntry.arguments?.getString("agentId") ?: ""

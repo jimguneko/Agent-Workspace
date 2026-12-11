@@ -35,7 +35,7 @@ enum class Provider {
         ANTHROPIC -> "Anthropic (Claude)"
         GEMINI -> "Google (Gemini)"
         DEEPSEEK -> "DeepSeek"
-        CUSTOM -> if (isIndonesian) "Custom Endpoint (Muse/vLLM)" else "Custom Endpoint (Muse/vLLM)"
+        CUSTOM -> if (isIndonesian) "External API Agent (OpenAI-compatible)" else "External API Agent (OpenAI-compatible)"
         MUSE_WEB -> if (isIndonesian) "Muse (Web / WebView)" else "Muse (Web / WebView)"
         SUNO -> "Suno (Music AI)"
         ELEVENLABS -> "ElevenLabs (Voice AI)"

@@ -50,6 +50,12 @@ interface AgentDao {
     @Query("UPDATE agents SET proxyHost = :host, proxyPort = :port, proxyUsername = :username WHERE id = :agentId")
     suspend fun updateProxy(agentId: String, host: String?, port: Int?, username: String?)
 
+    @Query("UPDATE agents SET proxyId = :proxyId WHERE id = :agentId")
+    suspend fun updateProxyId(agentId: String, proxyId: String?)
+
+    @Query("UPDATE agents SET proxyId = NULL WHERE proxyId = :proxyId")
+    suspend fun clearProxyId(proxyId: String)
+
     @Query("DELETE FROM agents")
     suspend fun deleteAll()
 }

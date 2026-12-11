@@ -447,6 +447,45 @@ class WebViewSessionManager @Inject constructor(
         return File(appContext.filesDir, "webview_sessions/$safe").apply { mkdirs() }
     }
 
+
+    /**
+     * Enterprise v1.5 — export active Cookie header for [agentId] at its
+     * chat origin. SENSITIVE: caller must mask by default, confirm before
+     * copy, and never log the value.
+     */
+    suspend fun exportCookieHeader(agentId: String, targetUrl: String?): String? =
+        withContext(Dispatchers.Main) {
+            val origin = extractOrigin(normalizeUrl(targetUrl)) ?: return@withContext null
+            runCatching { cookieManagerFor(agentId).getCookie(origin) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: apiKeyStore.loadSecret(COOKIE_VAULT_PREFIX + agentId)?.let { vault ->
+                    runCatching {
+                        val arr = JSONObject(vault).optJSONArray("cookies") ?: return@runCatching null
+                        (0 until arr.length()).map { arr.optString(it) }
+                            .filter { it.isNotBlank() }.joinToString("; ")
+                            .takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                }
+        }
+
+    /**
+     * Enterprise v1.5 — import a Cookie header string for instant auth.
+     * Stored encrypted in the Keystore vault + set into the profile
+     * CookieManager. Returns cookie pair count, 0 on failure.
+     */
+    suspend fun importCookieHeader(agentId: String, targetUrl: String?, header: String): Int =
+        withContext(Dispatchers.Main) {
+            val origin = extractOrigin(normalizeUrl(targetUrl)) ?: return@withContext 0
+            val pairs = header.split(";").map { it.trim() }.filter { it.contains("=") }
+            if (pairs.isEmpty()) return@withContext 0
+            val cm = cookieManagerFor(agentId)
+            pairs.forEach { pair -> runCatching { cm.setCookie(origin, pair) } }
+            runCatching { cm.flush() }
+            saveFallbackVault(agentId, origin, pairs.joinToString("; "))
+            markLoggedIn(agentId, normalizeUrl(targetUrl))
+            pairs.size
+        }
+
     fun normalizeUrl(raw: String?): String {
         val trimmed = raw?.trim().orEmpty()
         return if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {

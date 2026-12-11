@@ -16,8 +16,8 @@ android {
         applicationId = "com.bubu.agentworkspace"
         minSdk = 31
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -118,6 +118,10 @@ dependencies {
     // Phase 3 Multi-Account WebView Automation: ProfileStore + WebViewCompat
     // per-agent isolated cookies, WebStorage, and cache directories.
     implementation("androidx.webkit:webkit:1.12.1")
+
+    // Enterprise v1.5: QR generation for LAN sync offer codes.
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     // Room (Solo Mode — SQLite lokal)
     implementation("androidx.room:room-runtime:2.6.1")

@@ -96,6 +96,10 @@ fun SkillsScreen(viewModel: SkillsViewModel, isIndonesian: Boolean = true, modif
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp)) {
                             OutlinedButton(onClick = { editTarget = skill }) { Text("Edit") }
                             OutlinedButton(onClick = { transferTarget = skill }) { Text("Transfer") }
+                            OutlinedButton(onClick = {
+                                viewModel.create(skill.name + if (isIndonesian) " (salinan)" else " (copy)",
+                                    skill.description, skill.promptTemplate, skill.isShared)
+                            }) { Text(if (isIndonesian) "Duplikat" else "Duplicate") }
                             OutlinedButton(onClick = { deleteTarget = skill }) { Text(if (isIndonesian) "Hapus" else "Delete") }
                         }
                         // Per-agent assignment.

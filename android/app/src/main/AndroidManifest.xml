@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Enterprise v1.5: scheduled notifications survive reboot; camera only for LAN-sync QR scan. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Storage (docs/11): scoped per Android version. No broad
          MANAGE_EXTERNAL_STORAGE and no WRITE_EXTERNAL_STORAGE —
@@ -53,6 +57,14 @@
             android:name=".service.OrchestratorService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- WorkManager uses the Hilt-provided Configuration from
              AgentWorkspaceApp (HiltWorkerFactory), not the default

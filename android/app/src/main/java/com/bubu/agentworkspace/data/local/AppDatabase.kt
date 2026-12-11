@@ -16,6 +16,8 @@ import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
 import com.bubu.agentworkspace.data.local.dao.PollDao
 import com.bubu.agentworkspace.data.local.dao.RoomDao
+import com.bubu.agentworkspace.data.local.dao.ProxyPoolDao
+import com.bubu.agentworkspace.data.local.dao.ScheduledNotificationDao
 import com.bubu.agentworkspace.data.local.dao.SkillDao
 import com.bubu.agentworkspace.data.local.entity.AgentSkillCrossRef
 import com.bubu.agentworkspace.data.local.dao.TicketApproverDao
@@ -35,6 +37,8 @@ import com.bubu.agentworkspace.data.local.entity.KnowledgeEntryEntity
 import com.bubu.agentworkspace.data.local.entity.MessageAckEntity
 import com.bubu.agentworkspace.data.local.entity.MessageEntity
 import com.bubu.agentworkspace.data.local.entity.PollEntity
+import com.bubu.agentworkspace.data.local.entity.ProxyPoolEntity
+import com.bubu.agentworkspace.data.local.entity.ScheduledNotificationEntity
 import com.bubu.agentworkspace.data.local.entity.PollVoteEntity
 import com.bubu.agentworkspace.data.local.entity.RoomApproverEntity
 import com.bubu.agentworkspace.data.local.entity.RoomEntity
@@ -85,8 +89,10 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
         PollVoteEntity::class,
         SkillEntity::class,
         AgentSkillCrossRef::class,
+        ProxyPoolEntity::class,
+        ScheduledNotificationEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -106,6 +112,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun collaborationDao(): CollaborationDao
     abstract fun pollDao(): PollDao
     abstract fun skillDao(): SkillDao
+    abstract fun proxyPoolDao(): ProxyPoolDao
+    abstract fun scheduledNotificationDao(): ScheduledNotificationDao
 
     companion object {
         const val DATABASE_NAME = "agent_workspace.db"
@@ -307,6 +315,26 @@ abstract class AppDatabase : RoomDatabase() {
                         "FOREIGN KEY(`skillId`) REFERENCES `skills`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_skills_skillId` ON `agent_skills` (`skillId`)")
+            }
+        }
+
+        /** v6 -> v7: Enterprise — proxy pool, scheduled notifications, agents.proxyId. Non-destructive. */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN proxyId TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `proxy_pool` (" +
+                        "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                        "`host` TEXT NOT NULL, `port` INTEGER NOT NULL, `username` TEXT, " +
+                        "`lastExitIp` TEXT, `lastLatencyMs` INTEGER, `lastHealthOk` INTEGER, " +
+                        "`createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `scheduled_notifications` (" +
+                        "`id` TEXT NOT NULL, `title` TEXT NOT NULL, `body` TEXT NOT NULL, " +
+                        "`triggerAtMillis` INTEGER NOT NULL, `repeatDaily` INTEGER NOT NULL, " +
+                        "`enabled` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                )
             }
         }
     }

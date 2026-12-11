@@ -98,6 +98,17 @@ class ApiKeyStore @Inject constructor(
         }
     }
 
+    /**
+     * Enterprise backup: decrypt every slot for passphrase-encrypted export.
+     * Caller MUST encrypt the result immediately; never log these values.
+     */
+    fun exportAllSecrets(): Map<String, String> =
+        prefs.all.keys.mapNotNull { slot -> loadSecret(slot)?.let { slot to it } }.toMap()
+
+    /** Restore secrets from a decrypted backup into this device's Keystore. */
+    fun importSecrets(secrets: Map<String, String>): Int =
+        secrets.count { (slot, value) -> saveSecret(slot, value) }
+
     private fun keyFor(agentId: String): String = "key_$agentId"
 
     private fun getOrCreateKey(): SecretKey? {

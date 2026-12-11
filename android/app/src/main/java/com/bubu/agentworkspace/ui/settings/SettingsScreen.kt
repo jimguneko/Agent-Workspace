@@ -66,6 +66,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenNotebook: () -> Unit,
     onOpenSkills: (() -> Unit)? = null,
+    onOpenEnterprise: (() -> Unit)? = null,
     onOpenNetwork: (() -> Unit)? = null,
     onOpenSession: () -> Unit,
     modifier: Modifier = Modifier,
@@ -332,6 +333,24 @@ fun SettingsScreen(
                         Text(stringResource(R.string.settings_skills_blurb), style = MaterialTheme.typography.bodySmall)
                         Button(onClick = onOpenSkills, modifier = Modifier.padding(top = 8.dp)) {
                             Text(stringResource(R.string.settings_open_skills))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (onOpenEnterprise != null) {
+            item {
+                Card(Modifier.fillMaxWidth(), colors = translucentCardColors()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(if (isId) "Fitur Enterprise" else "Enterprise Features", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (isId) "Backup terenkripsi & sync LAN, proxy pool, cookie sesi, notifikasi terjadwal, auto-approve & keamanan, External API Agent."
+                            else "Encrypted backup & LAN sync, proxy pool, session cookies, scheduled notifications, auto-approve & safety, External API Agents.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(onClick = onOpenEnterprise, modifier = Modifier.padding(top = 8.dp)) {
+                            Text(if (isId) "Buka Enterprise" else "Open Enterprise")
                         }
                     }
                 }

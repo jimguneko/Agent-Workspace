@@ -36,6 +36,8 @@ data class AgentEntity(
     val modelName: String = "",
     val proxyUrl: String? = null,
     val isModerator: Boolean = false,
+    /** Enterprise v1.5: assigned proxy_pool id; null = per-agent proxy fields / direct. */
+    val proxyId: String? = null,
 )
 
 @Entity(tableName = "rooms")

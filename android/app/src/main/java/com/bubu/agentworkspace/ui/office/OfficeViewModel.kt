@@ -41,7 +41,11 @@ import com.bubu.agentworkspace.domain.usecase.AuditLogger
 import com.bubu.agentworkspace.domain.usecase.BroadcastUseCase
 import com.bubu.agentworkspace.domain.usecase.MentionParser
 import com.bubu.agentworkspace.domain.usecase.SmartSwitchUseCase
+import com.bubu.agentworkspace.domain.usecase.SafetyRules
 import com.bubu.agentworkspace.domain.usecase.TicketQueueUseCase
+import com.bubu.agentworkspace.ui.enterprise.EnterprisePrefs
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
 import com.bubu.agentworkspace.security.ApiKeyStore
 import com.bubu.agentworkspace.service.QueueWorker
@@ -115,6 +119,7 @@ class OfficeViewModel @Inject constructor(
     private val broadcastUseCase: BroadcastUseCase,
     private val ticketQueueUseCase: TicketQueueUseCase,
     private val seedDataInitializer: SeedDataInitializer,
+    private val dataStore: DataStore<Preferences>,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OfficeUiState())
@@ -864,9 +869,26 @@ class OfficeViewModel @Inject constructor(
      */
     fun queueTicket(ticket: TicketEntity) {
         viewModelScope.launch {
+            // Enterprise safety: danger keywords ALWAYS need manual approval.
+            val danger = SafetyRules.dangerHit(
+                "${ticket.title} ${ticket.description}",
+                EnterprisePrefs.dangerKeywords(dataStore),
+            )
+            if (danger != null && !mayApprove(ticket.id)) {
+                auditLogger.log("auto_approve.blocked_danger", _state.value.currentUserId, ticket.id, "ticket", "keyword=$danger")
+                _state.value = _state.value.copy(error = AppLanguage.t(
+                    "Kata bahaya '$danger' — wajib approval manual manusia.",
+                    "Danger keyword '$danger' — human manual approval required.",
+                ))
+                return@launch
+            }
+            val autoApprove = EnterprisePrefs.autoApprove(dataStore) && danger == null
+            if (autoApprove) {
+                auditLogger.log("auto_approve.approved", "system", ticket.id, "ticket", "low-risk auto-approved")
+            }
             val domain = ticket.toDomainTicket()
-            val isApproved = domain.state == TicketState.REVIEW &&
-                (mayApprove(ticket.id))
+            val isApproved = autoApprove || (domain.state == TicketState.REVIEW &&
+                (mayApprove(ticket.id)))
             val isDelegated = isDelegatedApprover(ticket.id, _state.value.currentUserId)
             val result = queueUseCase.canQueue(
                 domain, approvalPolicy(), isApproved, isDelegated, System.currentTimeMillis(),
