@@ -4,16 +4,21 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.bubu.agentworkspace.ai.adapter.AdapterFactory
 import com.bubu.agentworkspace.data.local.dao.AgentDao
 import com.bubu.agentworkspace.di.AdapterRegistry
+import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.usecase.KeepAliveUseCase
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -23,17 +28,10 @@ import kotlinx.coroutines.launch
 /**
  * Solo-mode Foreground Service (doc 03 §3).
  *
- * - Runs the local orchestrator (Broadcast fan-out is driven by
- *   BroadcastUseCase; this service owns the Keep-Alive loop).
- * - Heartbeat loop: every [intervalMinutes] per agent, calls
- *   `adapter.ping()` only — never a chat message, never a key in
- *   the body. Failures are recorded as usage errors, never retried
- *   aggressively (next tick only).
- * - Default OFF: if no agent has keep-alive enabled, the loop sleeps
- *   and the service still shows its persistent notification while
- *   the orchestrator is running, per Android foreground-service rules.
- * - Battery: the Session screen shows the warning before the user
- *   can enable this; this service does not hide that cost.
+ * - Owns the Keep-Alive heartbeat loop (`adapter.ping()`).
+ * - Guards against duplicate coroutine loops when `onStartCommand` is called
+ *   multiple times.
+ * - Restores Keystore-backed adapters automatically on service startup.
  */
 @AndroidEntryPoint
 class OrchestratorService : Service() {
@@ -42,27 +40,29 @@ class OrchestratorService : Service() {
         const val CHANNEL_ID = "agent_workspace_orchestrator"
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "com.bubu.agentworkspace.STOP_ORCHESTRATOR"
+
+        fun setRunning(context: Context, enabled: Boolean) {
+            runCatching {
+                if (enabled) {
+                    ContextCompat.startForegroundService(
+                        context,
+                        Intent(context, OrchestratorService::class.java),
+                    )
+                } else {
+                    context.stopService(Intent(context, OrchestratorService::class.java))
+                }
+            }
+        }
     }
 
-    // Injected by Hilt (di/AppModule). NOTE (11 Des 2026, run 6): do NOT
-    // inject Map<String, AgentAdapter> or a suspend lambda here — Kotlin
-    // wildcards make Dagger miss the SingletonC binding in ServiceC
-    // ("MissingBinding Map<String, ? extends AgentAdapter>" /
-    // "Function3 ... cannot be provided"). Inject the concrete
-    // AdapterRegistry and AgentDao instead; the adapters map is empty
-    // until agents are registered and their Keystore-backed adapters
-    // are built.
-    @Inject
-    lateinit var keepAliveUseCase: KeepAliveUseCase
-
-    @Inject
-    lateinit var adapterRegistry: AdapterRegistry
-
-    @Inject
-    lateinit var agentDao: AgentDao
+    @Inject lateinit var keepAliveUseCase: KeepAliveUseCase
+    @Inject lateinit var adapterRegistry: AdapterRegistry
+    @Inject lateinit var adapterFactory: AdapterFactory
+    @Inject lateinit var agentDao: AgentDao
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val tickMillis: Long = 60_000L // re-check enabled agents every minute
+    private var heartbeatJob: Job? = null
+    private val tickMillis: Long = 60_000L
 
     override fun onCreate() {
         super.onCreate()
@@ -75,10 +75,13 @@ class OrchestratorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        scope.launch {
-            while (isActive) {
-                runHeartbeatTick()
-                delay(tickMillis)
+        if (heartbeatJob?.isActive != true) {
+            heartbeatJob = scope.launch {
+                adapterFactory.restoreAll()
+                while (isActive) {
+                    runHeartbeatTick()
+                    delay(tickMillis)
+                }
             }
         }
         return START_STICKY
@@ -86,23 +89,26 @@ class OrchestratorService : Service() {
 
     private suspend fun runHeartbeatTick() {
         if (!::keepAliveUseCase.isInitialized || !::adapterRegistry.isInitialized) return
-        for ((agentId, adapter) in adapterRegistry.adapters) {
+        val snapshot = adapterRegistry.adapters.entries.toList()
+        for ((agentId, adapter) in snapshot) {
             val interval = keepAliveUseCase.intervalFor(agentId)
             if (interval <= 0) continue
-            // Coarse scheduling: ping on ticks whose minute is a multiple
-            // of the interval. Exact per-agent timers are out of scope
-            // for MVP; 15/30/60 all divide 60, so this is exact enough.
             val minute = (System.currentTimeMillis() / 60_000L) % 60
             if (minute % interval != 0L) continue
-            keepAliveUseCase.heartbeat(adapter) { id, at ->
+            val ok = keepAliveUseCase.heartbeat(adapter) { id, at ->
                 agentDao.updateLastSeen(id, at)
+                agentDao.updateStatus(id, AgentStatus.IDLE.name)
+            }
+            if (!ok) {
+                agentDao.updateStatus(agentId, AgentStatus.ERROR.name)
             }
         }
     }
 
     private fun createChannel() {
         val channel = NotificationChannel(
-            CHANNEL_ID, "Agent Workspace orchestrator",
+            CHANNEL_ID,
+            "Agent Workspace orchestrator",
             NotificationManager.IMPORTANCE_LOW,
         ).apply { description = "Keeps the local orchestrator and keep-alive heartbeats running." }
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
@@ -119,6 +125,7 @@ class OrchestratorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        heartbeatJob?.cancel()
         scope.cancel()
         super.onDestroy()
     }

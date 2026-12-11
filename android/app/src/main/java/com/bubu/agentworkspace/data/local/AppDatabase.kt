@@ -49,8 +49,9 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
  * v2: Office / queue / briefing / knowledge tables (docs/04) + the
  *     channel / self-approve / webhook columns on rooms + agents.
  * v3: Solo audit log table (docs/13) + tickets.completedAtMillis
- *     (avg open→done stats). API keys are NOT stored here — they
- *     live in Android Keystore.
+ *     (avg open→done stats) + message attachments JSON and per-agent
+ *     role/model/proxy/moderator columns (audit v1.1).
+ *     API keys are NOT stored here — they live in Android Keystore.
  * v4: Collaboration runs + steps (docs/13, Group B item 5).
  * v5: Polls + poll votes (docs/13, Group B item 11).
  * v6: Group C — agent avatarUri / rolePrompt / proxy columns
@@ -203,9 +204,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /** v2 -> v3: Solo audit log + tickets.completedAtMillis (docs/13). */
+        /** v2 -> v3: Solo audit log (docs/13) + tickets.completedAtMillis + message attachments JSON + agent role/model/proxy/moderator columns (audit v1.1). */
         val MIGRATION_2_3: Migration = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN attachmentsJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN rolePrompt TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN modelName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN proxyUrl TEXT")
+                db.execSQL("ALTER TABLE agents ADD COLUMN isModerator INTEGER NOT NULL DEFAULT 0")
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `audit_logs` (" +
                         "`id` TEXT NOT NULL, `action` TEXT NOT NULL, `actorId` TEXT NOT NULL, " +
@@ -277,7 +283,8 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_5_6: Migration = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE agents ADD COLUMN avatarUri TEXT")
-                db.execSQL("ALTER TABLE agents ADD COLUMN rolePrompt TEXT NOT NULL DEFAULT ''")
+                // rolePrompt already added by MIGRATION_2_3 (audit v1.1) — do NOT
+                // re-add here or the upgrade crashes on duplicate column.
                 db.execSQL("ALTER TABLE agents ADD COLUMN proxyHost TEXT")
                 db.execSQL("ALTER TABLE agents ADD COLUMN proxyPort INTEGER")
                 db.execSQL("ALTER TABLE agents ADD COLUMN proxyUsername TEXT")

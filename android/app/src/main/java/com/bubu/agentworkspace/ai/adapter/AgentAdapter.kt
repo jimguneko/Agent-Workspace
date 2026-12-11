@@ -21,6 +21,7 @@ interface AgentAdapter {
 
 data class AdapterResult(
     val ok: Boolean,
+    val replyText: String? = null,
     val tokensIn: Long = 0,
     val tokensOut: Long = 0,
     val responseMillis: Long = 0,

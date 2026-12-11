@@ -23,7 +23,7 @@ data class AgentEntity(
     val lastSeenAtMillis: Long? = null,
     /** KontenHub §2.3: self-approve is OFF by default (4-eyes rule). */
     val canSelfApprove: Boolean = false,
-    /** Webhook URL for agent events (https only); the webhook secret is never stored here. */
+    /** Webhook or custom OpenAI-compatible base URL (https); secret never stored here. */
     val webhookUrl: String? = null,
     /** Custom avatar per slot (docs/03 §5): app-private file path, e.g. files/avatars/<id>.jpg. Null = initials fallback. */
     val avatarUri: String? = null,
@@ -33,6 +33,9 @@ data class AgentEntity(
     val proxyHost: String? = null,
     val proxyPort: Int? = null,
     val proxyUsername: String? = null,
+    val modelName: String = "",
+    val proxyUrl: String? = null,
+    val isModerator: Boolean = false,
 )
 
 @Entity(tableName = "rooms")

@@ -62,6 +62,9 @@ interface AgentSettingsDao {
     @Query("SELECT * FROM agent_settings")
     suspend fun allSettings(): List<AgentSettingsEntity>
 
+    @Query("SELECT * FROM agent_settings")
+    fun allSettingsFlow(): Flow<List<AgentSettingsEntity>>
+
     @Query("UPDATE agent_settings SET keepAliveEnabled = :enabled, keepAliveIntervalMinutes = :minutes WHERE agentId = :agentId")
     suspend fun setKeepAlive(agentId: String, enabled: Boolean, minutes: Int)
 }

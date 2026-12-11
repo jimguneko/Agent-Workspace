@@ -44,12 +44,14 @@ class ApiKeyStore @Inject constructor(
 
     /** Encrypt and store. Returns false on any failure (nothing partial is kept). */
     fun saveApiKey(agentId: String, apiKey: String): Boolean {
+        val cleaned = apiKey.trim()
+        if (cleaned.isEmpty()) return false
         return try {
             val secretKey = getOrCreateKey() ?: return false
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, secretKey)
             val iv = cipher.iv
-            val ciphertext = cipher.doFinal(apiKey.toByteArray(Charsets.UTF_8))
+            val ciphertext = cipher.doFinal(cleaned.toByteArray(Charsets.UTF_8))
             val combined = ByteArray(iv.size + ciphertext.size)
             iv.copyInto(combined)
             ciphertext.copyInto(combined, iv.size)
@@ -71,7 +73,7 @@ class ApiKeyStore @Inject constructor(
             val secretKey = getOrCreateKey() ?: return null
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8).trim().ifEmpty { null }
         } catch (_: Exception) {
             null
         }
@@ -96,6 +98,7 @@ class ApiKeyStore @Inject constructor(
             KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
+            .setKeySize(256)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true)

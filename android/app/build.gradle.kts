@@ -108,6 +108,7 @@ dependencies {
     // NOTE (11 Des 2026, run 3): "androidx.hilt:hilt-workmanager:1.2.0"
     // TIDAK ADA di Maven — nama artifact yang benar adalah hilt-work.
     implementation("androidx.hilt:hilt-work:1.2.0")
+    ksp("androidx.hilt:hilt-compiler:1.2.0")
 
     // Coroutines + Retrofit (Remote Mode)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

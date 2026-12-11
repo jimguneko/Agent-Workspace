@@ -49,6 +49,9 @@ interface AgentDao {
     /** Manual proxy (v1.2 Group C item 14): host/port/username only. The password lives in the Keystore, never here. */
     @Query("UPDATE agents SET proxyHost = :host, proxyPort = :port, proxyUsername = :username WHERE id = :agentId")
     suspend fun updateProxy(agentId: String, host: String?, port: Int?, username: String?)
+
+    @Query("DELETE FROM agents")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -64,10 +67,19 @@ interface RoomDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(room: RoomEntity)
+
+    @Query("UPDATE rooms SET coManagerAgentId = :agentId WHERE id = :roomId")
+    suspend fun updateCoManager(roomId: String, agentId: String?)
 }
 
 @Dao
 interface UserDao {
+    @Query("SELECT * FROM users ORDER BY displayName ASC")
+    fun allUsers(): Flow<List<UserEntity>>
+
+    @Query("SELECT * FROM users ORDER BY displayName ASC")
+    suspend fun allUsersOnce(): List<UserEntity>
+
     @Query("SELECT * FROM users WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): UserEntity?
 

@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -43,20 +46,23 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.ui.broadcast.BroadcastDeliveryReportDialog
+import com.bubu.agentworkspace.ui.broadcast.BroadcastDialog
 import com.bubu.agentworkspace.ui.monitor.quotaResetCountdown
 import kotlinx.coroutines.delay
 
 /**
- * Agent Management Dashboard (spec §4A): slot limit, Add Account,
- * agent cards (avatar, name, email/ID, status), Open / Edit / Delete /
- * Logout Session per agent, global Refresh, pending-messages banner.
+ * Agent Management Dashboard (spec §4A): slot limit (10/10), Add/Edit Account
+ * with Keystore API key + role + model + proxy, Ping test, Broadcast trigger,
+ * Logout Session, and responsive phone-friendly card layout.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     onOpenAgent: (String) -> Unit,
-    onLogoutAgent: (String) -> Unit,
+    onLogoutAgent: (String) -> Unit = {},
+    isIndonesian: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val agents by viewModel.agents.collectAsState()
@@ -64,8 +70,6 @@ fun DashboardScreen(
     val smartPickId by viewModel.smartPickId.collectAsState()
     val pendingCount by viewModel.pendingCount.collectAsState()
     val message by viewModel.message.collectAsState()
-    var showAdd by remember { mutableStateOf(false) }
-    var agentToDelete by remember { mutableStateOf<Agent?>(null) }
     // Quota reset countdown (v1.2 item 6): ticks once a minute so the
     // "resets in …" text stays live; "—" when no reset is set.
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -75,40 +79,69 @@ fun DashboardScreen(
             nowMillis = System.currentTimeMillis()
         }
     }
+    val broadcastReport by viewModel.broadcastReport.collectAsState()
 
-    LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var showAdd by remember { mutableStateOf(false) }
+    var agentToEdit by remember { mutableStateOf<Agent?>(null) }
+    var agentToDelete by remember { mutableStateOf<Agent?>(null) }
+    var showBroadcast by remember { mutableStateOf(false) }
+
+    LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Agent Workspace", style = MaterialTheme.typography.headlineSmall)
             Text("Design by Jimmy x Muse", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${agents.size}/${DashboardViewModel.MAX_AGENTS} accounts",
+                    if (isIndonesian) "${agents.size}/${DashboardViewModel.MAX_AGENTS} akun agen"
+                    else "${agents.size}/${DashboardViewModel.MAX_AGENTS} accounts",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = { viewModel.refresh() }) { Text("Refresh") }
-                Spacer(Modifier.width(8.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { viewModel.smartSwitch() }) { Text("Smart Switch") }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { showAdd = true }, enabled = agents.size < DashboardViewModel.MAX_AGENTS) {
-                    Text("Add Account")
+                Button(
+                    onClick = { showAdd = true },
+                    enabled = agents.size < DashboardViewModel.MAX_AGENTS,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (isIndonesian) "+ Tambah Akun" else "Add Account")
                 }
+                OutlinedButton(
+                    onClick = { showBroadcast = true },
+                    enabled = agents.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Broadcast")
+                }
+            }
+            if (agents.size >= DashboardViewModel.MAX_AGENTS) {
+                Text(
+                    if (isIndonesian) "Slot 10/10 terisi — tap Edit pada kartu agen untuk memasukkan API key Anda."
+                    else "10/10 slots filled — tap Edit on any agent card to enter your API key.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
             if (pendingCount > 0) {
                 Spacer(Modifier.height(8.dp))
                 Card(Modifier.fillMaxWidth()) {
                     Text(
-                        "$pendingCount tasks waiting for an agent",
+                        if (isIndonesian) "$pendingCount tiket menunggu review / tindakan"
+                        else "$pendingCount tasks waiting for review / action",
                         modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
             message?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(4.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
         }
         items(agents, key = { it.id }) { agent ->
             AgentCard(
@@ -117,15 +150,20 @@ fun DashboardScreen(
                 isSmartPick = smartPickId == agent.id,
                 nowMillis = nowMillis,
                 onOpen = { onOpenAgent(agent.id) },
-                onEdit = { onOpenAgent(agent.id) },
+                onEdit = { agentToEdit = agent },
+                onPing = { viewModel.pingAgent(agent) },
                 onDelete = { agentToDelete = agent },
-                onLogout = { onLogoutAgent(agent.id) },
+                onLogout = {
+                    viewModel.logoutAgent(agent)
+                    onLogoutAgent(agent.id)
+                },
             )
         }
         if (agents.isEmpty()) {
             item {
                 Text(
-                    "No agents yet. Tap Add Account to register an AI agent.",
+                    if (isIndonesian) "Belum ada agen. Tap '+ Tambah Akun' untuk mendaftarkan agen AI."
+                    else "No agents yet. Tap Add Account to register an AI agent.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -133,14 +171,73 @@ fun DashboardScreen(
     }
 
     if (showAdd) {
-        AddAgentDialog(
+        AgentFormDialog(
+            title = if (isIndonesian) "Tambah Akun Agen" else "Add Account",
+            existing = null,
+            defaultModelFor = viewModel::defaultModelFor,
             onDismiss = { showAdd = false },
-            onAdd = { name, emailOrId, provider, apiKey ->
-                viewModel.addAgent(name, emailOrId, provider, apiKey)
+            onSave = { form ->
+                viewModel.addAgent(
+                    name = form.name,
+                    emailOrId = form.emailOrId,
+                    provider = form.provider,
+                    apiKey = form.apiKey,
+                    rolePrompt = form.rolePrompt,
+                    modelName = form.modelName,
+                    proxyUrl = form.proxyUrl,
+                    webhookUrl = form.webhookUrl,
+                    isModerator = form.isModerator,
+                    canSelfApprove = form.canSelfApprove,
+                )
                 showAdd = false
             },
         )
     }
+
+    agentToEdit?.let { editing ->
+        AgentFormDialog(
+            title = "Edit ${editing.name}",
+            existing = editing,
+            defaultModelFor = viewModel::defaultModelFor,
+            onDismiss = { agentToEdit = null },
+            onSave = { form ->
+                viewModel.updateAgent(
+                    existingId = editing.id,
+                    name = form.name,
+                    emailOrId = form.emailOrId,
+                    provider = form.provider,
+                    newApiKey = form.apiKey,
+                    rolePrompt = form.rolePrompt,
+                    modelName = form.modelName,
+                    proxyUrl = form.proxyUrl,
+                    webhookUrl = form.webhookUrl,
+                    isModerator = form.isModerator,
+                    canSelfApprove = form.canSelfApprove,
+                )
+                agentToEdit = null
+            },
+        )
+    }
+
+    if (showBroadcast) {
+        BroadcastDialog(
+            agents = agents,
+            onSend = { body, ids ->
+                viewModel.sendBroadcast(body, ids)
+                showBroadcast = false
+            },
+            onDismiss = { showBroadcast = false },
+        )
+    }
+
+    broadcastReport?.let { report ->
+        BroadcastDeliveryReportDialog(
+            report = report,
+            agentNames = agents.associate { it.id to it.name },
+            onDismiss = { viewModel.clearBroadcastReport() },
+        )
+    }
+
     agentToDelete?.let { agent ->
         AlertDialog(
             onDismissRequest = { agentToDelete = null },
@@ -164,6 +261,7 @@ private fun AgentCard(
     nowMillis: Long = System.currentTimeMillis(),
     onOpen: () -> Unit,
     onEdit: () -> Unit,
+    onPing: () -> Unit,
     onDelete: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -182,7 +280,7 @@ private fun AgentCard(
                 Text(
                     agent.name.take(1).uppercase(),
                     style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(36.dp),
                 )
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -201,11 +299,19 @@ private fun AgentCard(
                                 modifier = Modifier.graphicsLayer { alpha = pulseAlpha },
                             )
                         }
+                        if (agent.isModerator) {
+                            Spacer(Modifier.width(6.dp))
+                            Text("• MODERATOR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                     Text(agent.emailOrId, style = MaterialTheme.typography.bodySmall)
+                    if (agent.rolePrompt.isNotBlank()) {
+                        Text(agent.rolePrompt, style = MaterialTheme.typography.bodySmall)
+                    }
                     Text(
-                        "${agent.provider} • ${agent.status}" +
-                            (agent.lastSeenAtMillis?.let { " • last seen ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}" } ?: ""),
+                        "${agent.provider} • ${agent.status} • " +
+                            (if (agent.hasApiKey) "🔑 Key ready" else "⚠️ No API key") +
+                            (agent.proxyUrl?.let { " • Proxy" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -237,60 +343,176 @@ private fun AgentCard(
                 Text("Quota: —", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpen) { Text("Open") }
-                OutlinedButton(onClick = onEdit) { Text("Edit") }
-                OutlinedButton(onClick = onDelete) { Text("Delete") }
-                OutlinedButton(onClick = onLogout) { Text("Logout Session") }
+            // Two compact rows so narrow phone screens never clip buttons.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onOpen, modifier = Modifier.weight(1f)) { Text("Detail") }
+                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f)) { Text("Edit / Key") }
+                OutlinedButton(onClick = onPing, modifier = Modifier.weight(1f)) { Text("Ping") }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onLogout, enabled = agent.hasApiKey, modifier = Modifier.weight(1f)) {
+                    Text("Logout Key")
+                }
+                OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                    Text("Delete")
+                }
             }
         }
     }
 }
 
+private data class AgentFormData(
+    val name: String,
+    val emailOrId: String,
+    val provider: Provider,
+    val apiKey: String,
+    val rolePrompt: String,
+    val modelName: String,
+    val proxyUrl: String,
+    val webhookUrl: String,
+    val isModerator: Boolean,
+    val canSelfApprove: Boolean,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddAgentDialog(onDismiss: () -> Unit, onAdd: (String, String, Provider, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var emailOrId by remember { mutableStateOf("") }
-    var provider by remember { mutableStateOf(Provider.OPENAI) }
+private fun AgentFormDialog(
+    title: String,
+    existing: Agent?,
+    defaultModelFor: (Provider) -> String,
+    onDismiss: () -> Unit,
+    onSave: (AgentFormData) -> Unit,
+) {
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var emailOrId by remember { mutableStateOf(existing?.emailOrId ?: "") }
+    var provider by remember { mutableStateOf(existing?.provider ?: Provider.OPENAI) }
     var apiKey by remember { mutableStateOf("") }
+    var rolePrompt by remember { mutableStateOf(existing?.rolePrompt ?: "") }
+    var modelName by remember { mutableStateOf(existing?.modelName ?: "") }
+    var proxyUrl by remember { mutableStateOf(existing?.proxyUrl ?: "") }
+    var webhookUrl by remember { mutableStateOf(existing?.webhookUrl ?: "") }
+    var isModerator by remember { mutableStateOf(existing?.isModerator ?: false) }
+    var canSelfApprove by remember { mutableStateOf(existing?.canSelfApprove ?: false) }
     var expanded by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Account") },
+        title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Agent name") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = emailOrId, onValueChange = { emailOrId = it }, label = { Text("Email / ID") }, modifier = Modifier.fillMaxWidth())
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Agent name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = emailOrId,
+                    onValueChange = { emailOrId = it },
+                    label = { Text("Email / ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
-                        value = provider.name, onValueChange = {}, readOnly = true,
-                        label = { Text("Provider") },
+                        value = provider.name,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Provider (all 5 supported)") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         Provider.entries.forEach { p ->
-                            DropdownMenuItem(text = { Text(p.name) }, onClick = { provider = p; expanded = false })
+                            DropdownMenuItem(
+                                text = { Text("${p.name} (default: ${defaultModelFor(p)})") },
+                                onClick = { provider = p; expanded = false },
+                            )
                         }
                     }
                 }
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("API key") },
+                    label = {
+                        Text(
+                            if (existing?.hasApiKey == true) "New API key (kosongkan jika tidak diganti)"
+                            else "API key (disimpan di Android Keystore)",
+                        )
+                    },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (provider == Provider.OPENAI) {
-                    Text("The provider API key is stored in Android Keystore when the adapter is built — never in the database.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    Text("Adapter untuk $provider belum tersedia — agent bisa ditambahkan, tapi belum bisa bekerja sampai adaptornya ada.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = rolePrompt,
+                    onValueChange = { rolePrompt = it },
+                    label = { Text("Role / System Prompt (opsional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = modelName,
+                    onValueChange = { modelName = it },
+                    label = { Text("Model (kosong = ${defaultModelFor(provider)})") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = proxyUrl,
+                    onValueChange = { proxyUrl = it },
+                    label = { Text("Proxy per akun (opsional, mis. http://host:8080)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (provider == Provider.CUSTOM) {
+                    OutlinedTextField(
+                        value = webhookUrl,
+                        onValueChange = { webhookUrl = it },
+                        label = { Text("Custom OpenAI Base URL (https://.../v1)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = isModerator, onCheckedChange = { isModerator = it })
+                    Text("Moderator (@ai fallback)", style = MaterialTheme.typography.bodySmall)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = canSelfApprove, onCheckedChange = { canSelfApprove = it })
+                    Text("Allow self-approve (4-eyes override)", style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "API key dienkripsi AES-256/GCM di Android Keystore — tidak pernah masuk ke database Room atau log.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         },
-        confirmButton = { TextButton(onClick = { onAdd(name, emailOrId, provider, apiKey) }) { Text("Add") } },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(
+                        AgentFormData(
+                            name = name,
+                            emailOrId = emailOrId,
+                            provider = provider,
+                            apiKey = apiKey,
+                            rolePrompt = rolePrompt,
+                            modelName = modelName,
+                            proxyUrl = proxyUrl,
+                            webhookUrl = webhookUrl,
+                            isModerator = isModerator,
+                            canSelfApprove = canSelfApprove,
+                        ),
+                    )
+                },
+            ) { Text(if (existing == null) "Add" else "Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

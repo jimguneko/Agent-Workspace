@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import com.bubu.agentworkspace.ai.adapter.AdapterFactory
 import com.bubu.agentworkspace.ai.adapter.AgentAdapter
 import com.bubu.agentworkspace.ai.adapter.UsageRecorder
 import com.bubu.agentworkspace.data.local.AppDatabase
@@ -27,6 +28,8 @@ import com.bubu.agentworkspace.data.local.dao.SkillDao
 import com.bubu.agentworkspace.data.local.dao.TicketApproverDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.data.local.dao.UserDao
+import com.bubu.agentworkspace.data.local.entity.MessageEntity
+import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.TicketState
 import com.bubu.agentworkspace.domain.usecase.AuditLogger
 import com.bubu.agentworkspace.domain.usecase.AgentDispatch
@@ -37,23 +40,24 @@ import com.bubu.agentworkspace.domain.usecase.PollUseCase
 import com.bubu.agentworkspace.domain.usecase.MonitorUseCase
 import com.bubu.agentworkspace.domain.usecase.PromptBuilder
 import com.bubu.agentworkspace.domain.usecase.WorkingTracker
-import com.bubu.agentworkspace.security.ApiKeyStore
 import com.bubu.agentworkspace.service.JobRunner
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.appSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
 
-/** Per-agent adapter registry (Solo mode). One isolated adapter instance per agent id; empty until an agent is registered + its API key is loaded from Keystore. */
+/** Thread-safe per-agent adapter registry (Solo mode). */
 @Singleton
 class AdapterRegistry {
-    val adapters: MutableMap<String, AgentAdapter> = mutableMapOf()
+    val adapters: MutableMap<String, AgentAdapter> = ConcurrentHashMap()
 
     /** Register (or replace) the adapter for one agent. */
     fun register(adapter: AgentAdapter) {
@@ -172,26 +176,29 @@ object AppModule {
     @Singleton
     fun provideAdapterRegistry(): AdapterRegistry = AdapterRegistry()
 
-    /** API keys live in the Android Keystore (AES/GCM), never in Room. */
-    @Provides
-    @Singleton
-    fun provideApiKeyStore(@ApplicationContext context: Context): ApiKeyStore =
-        ApiKeyStore(context)
-
     @Provides
     @Singleton
     fun provideBroadcastUseCase(
         broadcastDao: BroadcastDao,
         usageRecorder: UsageRecorder,
-        registry: AdapterRegistry,
+        adapterFactory: AdapterFactory,
+        agentDao: AgentDao,
+        messageDao: MessageDao,
         promptBuilder: PromptBuilder,
         workingTracker: WorkingTracker,
         auditLogger: AuditLogger,
     ): BroadcastUseCase = BroadcastUseCase(
         broadcastDao = broadcastDao,
         usageRecorder = usageRecorder,
-        adapterFor = { agentId -> registry.adapters[agentId] },
-        onAudit = { broadcastId, agentId, status, error ->
+        // v1.1: lazily rebuilds the adapter from Keystore + Room when the
+        // registry has no live instance (strict superset of registry lookup).
+        adapterFor = { agentId -> adapterFactory.ensureAdapter(agentId) },
+        onAudit = { roomId, broadcastId, agentId, status, error ->
+            val now = System.currentTimeMillis()
+            if (status.name == "SENT") {
+                agentDao.updateLastSeen(agentId, now)
+                agentDao.updateStatus(agentId, AgentStatus.IDLE.name)
+            }
             auditLogger.log(
                 action = if (status.name == "SENT") "broadcast.sent" else "broadcast.failed",
                 actorId = "owner",
@@ -199,6 +206,23 @@ object AppModule {
                 targetType = "broadcast",
                 detail = "$agentId:${error ?: "ok"}",
             )
+        },
+        // v1.1: post the agent's broadcast reply back into the room chat.
+        onAgentReply = { roomId, agentId, replyText ->
+            if (roomId != "all" && roomId.isNotBlank()) {
+                val agentName = agentDao.byId(agentId)?.name ?: "Agent"
+                messageDao.insert(
+                    MessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        roomId = roomId,
+                        senderId = agentId,
+                        senderName = agentName,
+                        senderType = "agent",
+                        body = replyText,
+                        createdAtMillis = System.currentTimeMillis(),
+                    ),
+                )
+            }
         },
         promptBuilder = { roomId, message -> promptBuilder.build(roomId, "", message) },
         workingTracker = workingTracker,
@@ -214,22 +238,27 @@ object AppModule {
     )
 
     /**
-     * Queue job runner (Solo, v1.2). Real adapter dispatch — the
-     * "no_adapter" placeholder is gone:
+     * Queue job runner (Solo, v1.2 + audit v1.1 priority #3). Real adapter
+     * dispatch — the "no_adapter" placeholder is gone:
      *   - ticket missing / no assignee / no adapter -> short error code
      *     (job retries with back-off, then the ticket goes BLOCKED)
+     *   - agent resolution falls back assignee -> room co-manager -> moderator (v1.1)
      *   - adapter call -> knowledge-injected prompt, Working badge held
-     *   - success -> guarded transition to DONE (IN_PROGRESS goes via
-     *     REVIEW first — queueing was already approval-gated), sets
-     *     completedAtMillis, clears the queued flag, audits each step
+     *   - success -> completion summary posted into the room chat (v1.1),
+     *     guarded transition to DONE (IN_PROGRESS goes via REVIEW first —
+     *     queueing was already approval-gated), sets completedAtMillis,
+     *     clears the queued flag, audits each step
      * The runner never invents success: a null return means the adapter
      * really answered ok.
      */
     @Provides
     @Singleton
     fun provideJobRunner(
-        registry: AdapterRegistry,
         ticketDao: TicketDao,
+        roomDao: RoomDao,
+        agentDao: AgentDao,
+        messageDao: MessageDao,
+        adapterFactory: AdapterFactory,
         promptBuilder: PromptBuilder,
         workingTracker: WorkingTracker,
         auditLogger: AuditLogger,
@@ -240,22 +269,48 @@ object AppModule {
         if (from != TicketState.REVIEW && from != TicketState.IN_PROGRESS) {
             return@JobRunner "invalid_state"
         }
-        val agentId = ticket.assigneeId ?: return@JobRunner "no_assignee"
-        val adapter = registry.adapters[agentId] ?: return@JobRunner "no_adapter"
+        // v1.1 agent fallback: explicit assignee -> room co-manager -> moderator.
+        val room = roomDao.byId(ticket.roomId)
+        val agentId = ticket.assigneeId?.takeIf { agentDao.byId(it) != null }
+            ?: room?.coManagerAgentId
+            ?: agentDao.allAgentsOnce().firstOrNull { it.isModerator }?.id
+            ?: return@JobRunner "no_assignee"
+        val agent = agentDao.byId(agentId) ?: return@JobRunner "agent_not_found"
+        val adapter = adapterFactory.ensureAdapter(agentId) ?: return@JobRunner "no_adapter"
         try {
             workingTracker.markWorking(agentId)
+            agentDao.updateStatus(agentId, AgentStatus.WORKING.name)
             val userMessage = "Ticket: ${ticket.title}\n${ticket.description}".trim()
             val (prompt, injectedIds) = promptBuilder.build(ticket.roomId, "", userMessage)
             if (injectedIds.isNotEmpty()) {
                 auditLogger.log("knowledge.injected", agentId, ticket.id, "ticket", "entries=${injectedIds.size}")
             }
             val result = adapter.sendMessage(prompt)
-            if (!result.ok) return@JobRunner (result.error ?: "adapter_error")
             val now = System.currentTimeMillis()
+            if (!result.ok) {
+                agentDao.updateStatus(agentId, AgentStatus.ERROR.name)
+                auditLogger.log("queue.attempt_failed", agentId, ticket.id, "ticket", "Queue job gagal untuk '${ticket.title.take(50)}': ${result.error ?: "adapter_error"}")
+                return@JobRunner (result.error ?: "adapter_error")
+            }
+            agentDao.updateLastSeen(agentId, now)
+            agentDao.updateStatus(agentId, AgentStatus.IDLE.name)
+            // v1.1: post the completion summary into the room chat.
+            val reply = result.replyText?.trim().orEmpty().ifEmpty { "Ticket processed." }
+            messageDao.insert(
+                MessageEntity(
+                    id = UUID.randomUUID().toString(),
+                    roomId = ticket.roomId,
+                    senderId = agentId,
+                    senderName = agent.name,
+                    senderType = "agent",
+                    body = "\u2705 [${ticket.title}]\n$reply",
+                    createdAtMillis = now,
+                ),
+            )
             var currentState = from
             var current = ticket
             if (currentState == TicketState.IN_PROGRESS) {
-                ticketDao.update(current.copy(state = TicketState.REVIEW.name, updatedAtMillis = now))
+                ticketDao.update(current.copy(state = TicketState.REVIEW.name, assigneeId = agentId, assigneeType = "agent", updatedAtMillis = now))
                 auditLogger.log("ticket.transition", agentId, ticket.id, "ticket", "IN_PROGRESS->REVIEW")
                 current = current.copy(state = TicketState.REVIEW.name)
                 currentState = TicketState.REVIEW
@@ -264,12 +319,26 @@ object AppModule {
                 ticketDao.update(
                     current.copy(
                         state = TicketState.DONE.name,
+                        assigneeId = agentId,
+                        assigneeType = "agent",
                         completedAtMillis = now,
                         isQueued = false,
                         updatedAtMillis = now,
                     ),
                 )
                 auditLogger.log("ticket.transition", agentId, ticket.id, "ticket", "REVIEW->DONE")
+                auditLogger.log("queue.completed", agentId, ticket.id, "ticket", "Menyelesaikan antrean tiket '${ticket.title.take(50)}' -> DONE")
+            } else {
+                // REVIEW-only path (v1.1): job done, ticket stays for human review.
+                ticketDao.update(
+                    current.copy(
+                        assigneeId = agentId,
+                        assigneeType = "agent",
+                        isQueued = false,
+                        updatedAtMillis = now,
+                    ),
+                )
+                auditLogger.log("queue.completed", agentId, ticket.id, "ticket", "Menyelesaikan antrean tiket '${ticket.title.take(50)}' -> ${currentState.name}")
             }
             null
         } catch (_: Exception) {
