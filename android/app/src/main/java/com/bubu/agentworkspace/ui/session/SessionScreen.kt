@@ -44,11 +44,58 @@ fun SessionScreen(
     onGlobalChange: (enabled: Boolean, intervalMinutes: Int) -> Unit,
     onPerAgentChange: (agentId: String, enabled: Boolean, intervalMinutes: Int) -> Unit,
     onLogout: (agentId: String) -> Unit,
+    // App lock (docs/11). Defaults keep the old call sites compiling;
+    // MainActivity wires the real lock state. Turning the lock OFF
+    // requires re-authentication — the caller enforces that.
+    lockEnabled: Boolean = false,
+    lockMethodLabel: String? = null,
+    biometricAvailable: Boolean = false,
+    onLockToggle: ((Boolean) -> Unit)? = null,
+    onChangePin: (() -> Unit)? = null,
+    onSwitchToBiometric: (() -> Unit)? = null,
+    onSwitchToPin: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.padding(16.dp)) {
         Text("Session", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("App lock", style = MaterialTheme.typography.titleMedium)
+                    Switch(
+                        checked = lockEnabled,
+                        onCheckedChange = { onLockToggle?.invoke(it) },
+                        enabled = onLockToggle != null,
+                    )
+                }
+                Text(
+                    if (lockEnabled) {
+                        "Locked on every app start (and after 60 s in background). " +
+                            "Method: ${lockMethodLabel ?: "—"}."
+                    } else {
+                        "App lock is off. Anyone opening the app sees your agents and API keys. " +
+                            "Turn it on to require fingerprint, face, or a PIN."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (lockEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (lockMethodLabel == "PIN") {
+                            androidx.compose.material3.TextButton(onClick = { onChangePin?.invoke() }) { Text("Change PIN") }
+                            if (biometricAvailable) {
+                                androidx.compose.material3.TextButton(onClick = { onSwitchToBiometric?.invoke() }) { Text("Use fingerprint / face") }
+                            }
+                        }
+                        if (lockMethodLabel == "Fingerprint / face") {
+                            androidx.compose.material3.TextButton(onClick = { onSwitchToPin?.invoke() }) { Text("Use PIN instead") }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {

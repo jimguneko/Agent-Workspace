@@ -16,8 +16,8 @@ android {
         applicationId = "com.bubu.agentworkspace"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -86,6 +86,10 @@ dependencies {
     // hiltViewModel() used by MainActivity
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // App lock (docs/11): BiometricPrompt (fingerprint / face, with
+    // device PIN-pattern-password fallback via DEVICE_CREDENTIAL).
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // Room (Solo Mode — SQLite lokal)
     implementation("androidx.room:room-runtime:2.6.1")

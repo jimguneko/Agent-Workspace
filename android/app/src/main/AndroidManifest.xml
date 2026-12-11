@@ -8,6 +8,28 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Storage (docs/11): scoped per Android version. No broad
+         MANAGE_EXTERNAL_STORAGE and no WRITE_EXTERNAL_STORAGE —
+         the app reads via the Storage Access Framework picker and
+         saves via MediaStore, so it never needs broad write access. -->
+    <!-- Android 12 and below only (maxSdkVersion 32). -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!-- Android 13+ (API 33+): granular media permissions. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Android 14+ (API 34+): partial photo/video access ("selected photos only"). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+
+    <!-- App lock (docs/11): biometric + device credential fallback. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <uses-feature
+        android:name="android.hardware.fingerprint"
+        android:required="false" />
+
     <application
         android:name=".AgentWorkspaceApp"
         android:allowBackup="true"

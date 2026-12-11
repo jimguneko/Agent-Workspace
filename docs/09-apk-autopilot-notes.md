@@ -160,6 +160,27 @@ menghalangi tinggal token GitHub untuk push + build pertama di Actions.
    failure, step Build/Upload ter-skip. Bukan (belum) error Kotlin.
    Log sedang dibaca lewat browser untuk pesan error persisnya.
 
+## 6. APK JADI — run 7 SUKSES (11 Des 2026 ~01:53 WIB)
+
+- Run 7: https://github.com/switchchange/Agent-Workspace/actions/runs/48620543579
+  — completed success, commit `34846ee`
+- Artifact: `agent-workspace-debug-apk`, 18.692.333 bytes (zip),
+  sha256 a1811547f47fce9a6d5e67037b35fa57ee476e697bb710618320b1b738475598,
+  berlaku sampai 9 Jan 2027
+- APK lokal: `build/app-debug.apk`, 63,9 MB, 964 entries, AndroidManifest +
+  15 dex, berisi `com/bubu/agentworkspace`, MainActivity, AgentWorkspaceApp
+- Perjalanan run: 1) setup-android `sdkmanager tools` hilang → hapus step;
+  2) Compose Compiler plugin Kotlin 2.0 wajib → tambah plugin;
+  3) `hilt-workmanager` tidak ada → ganti `hilt-work`;
+  4) tema Material3 butuh library View-system → tambah material 1.12.0;
+  5) plugin Kotlin gagal diunduh (transien) → re-run, lalu 4 error Kotlin;
+  6) QueueWorker Entity/String vs Item/enum + AttachmentKind → perbaiki;
+  7) Dagger MissingBinding Map/lambda di OrchestratorService → injeksi
+  AdapterRegistry + AgentDao konkret. Run 7 hijau.
+- CATATAN: APK Debug pakai `applicationIdSuffix ".debug"` — package
+  terpasang `com.bubu.agentworkspace.debug`, BUKAN release. Release
+  (tanpa suffix, keystore sama v1/v2/v3) belum dibuat.
+
 ## 6. Keamanan (kebijakan signing key, docs/06)
 
 - Keystore release **BELUM dibuat** — sengaja, Debug tidak butuhnya.
