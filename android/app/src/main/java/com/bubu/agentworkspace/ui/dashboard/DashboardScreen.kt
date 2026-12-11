@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.Provider
@@ -109,8 +110,8 @@ fun DashboardScreen(
     if (showAdd) {
         AddAgentDialog(
             onDismiss = { showAdd = false },
-            onAdd = { name, emailOrId, provider ->
-                viewModel.addAgent(name, emailOrId, provider)
+            onAdd = { name, emailOrId, provider, apiKey ->
+                viewModel.addAgent(name, emailOrId, provider, apiKey)
                 showAdd = false
             },
         )
@@ -177,10 +178,11 @@ private fun AgentCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddAgentDialog(onDismiss: () -> Unit, onAdd: (String, String, Provider) -> Unit) {
+private fun AddAgentDialog(onDismiss: () -> Unit, onAdd: (String, String, Provider, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var emailOrId by remember { mutableStateOf("") }
     var provider by remember { mutableStateOf(Provider.OPENAI) }
+    var apiKey by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -202,10 +204,22 @@ private fun AddAgentDialog(onDismiss: () -> Unit, onAdd: (String, String, Provid
                         }
                     }
                 }
-                Text("The provider API key is stored in Android Keystore when the adapter is built — never in the database.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (provider == Provider.OPENAI) {
+                    Text("The provider API key is stored in Android Keystore when the adapter is built — never in the database.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("Adapter untuk $provider belum tersedia — agent bisa ditambahkan, tapi belum bisa bekerja sampai adaptornya ada.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onAdd(name, emailOrId, provider) }) { Text("Add") } },
+        confirmButton = { TextButton(onClick = { onAdd(name, emailOrId, provider, apiKey) }) { Text("Add") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

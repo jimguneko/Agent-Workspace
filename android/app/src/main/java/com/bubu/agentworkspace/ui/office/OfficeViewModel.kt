@@ -60,7 +60,7 @@ class OfficeViewModel @Inject constructor(
     val state: StateFlow<OfficeUiState> = _state.asStateFlow()
 
     init {
-        // Channels are Rooms in Room (docs/04 §1.1) — load them, don't leave the sidebar empty.
+        // Channels are Rooms in Room (docs/04 §1.1) — load them, do not leave the sidebar empty.
         viewModelScope.launch {
             roomDao.allRooms().collect { rooms ->
                 val channels = rooms.map {
@@ -126,7 +126,11 @@ class OfficeViewModel @Inject constructor(
         coManagerAgentId: String?,
         attachments: List<ComposerAttachment> = emptyList(),
     ) {
-        val channelId = _state.value.selectedChannelId ?: return
+        val channelId = _state.value.selectedChannelId ?: run {
+            // Audit v1.1 fix #2: never fail silently — the user must see why.
+            _state.value = _state.value.copy(error = "Belum ada channel — buat channel dulu")
+            return
+        }
         val channel = _state.value.channels.firstOrNull { it.id == channelId }
         val isDm = channel?.isDm == true
         val trimmed = body.trim()

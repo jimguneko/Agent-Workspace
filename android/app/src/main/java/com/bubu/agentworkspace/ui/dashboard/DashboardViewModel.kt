@@ -2,12 +2,16 @@ package com.bubu.agentworkspace.ui.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bubu.agentworkspace.ai.adapter.OpenAiAdapter
+import com.bubu.agentworkspace.ai.adapter.UsageRecorder
 import com.bubu.agentworkspace.data.local.dao.AgentDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.data.local.entity.AgentEntity
+import com.bubu.agentworkspace.di.AdapterRegistry
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.security.ApiKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +28,9 @@ import java.util.UUID
 class DashboardViewModel @Inject constructor(
     private val agentDao: AgentDao,
     private val ticketDao: TicketDao,
+    private val apiKeyStore: ApiKeyStore,
+    private val adapterRegistry: AdapterRegistry,
+    private val usageRecorder: UsageRecorder,
 ) : ViewModel() {
 
     companion object {
@@ -43,6 +50,7 @@ class DashboardViewModel @Inject constructor(
 
     init {
         refresh()
+        restoreAdapters()
     }
 
     /** Global refresh: re-read pending tasks (agents are a live Flow already). */
@@ -57,8 +65,15 @@ class DashboardViewModel @Inject constructor(
         _message.value = null
     }
 
-    /** Register a new AI agent (provider dropdown in the UI). API keys are NOT stored here — they go to Keystore when the adapter is built. */
-    fun addAgent(name: String, emailOrId: String, provider: Provider) {
+    /**
+     * Register a new AI agent (provider dropdown in the UI).
+     *
+     * API keys are NOT stored in Room — they go to the Keystore and the
+     * adapter is built + registered here. Only OpenAI has a working adapter
+     * (audit v1.1 fix #1); other providers are added without an adapter and
+     * the message says so plainly instead of failing silently.
+     */
+    fun addAgent(name: String, emailOrId: String, provider: Provider, apiKey: String = "") {
         val trimmedName = name.trim()
         val trimmedId = emailOrId.trim()
         if (trimmedName.isEmpty() || trimmedId.isEmpty()) {
@@ -70,23 +85,57 @@ class DashboardViewModel @Inject constructor(
                 _message.value = "Agent limit reached ($MAX_AGENTS/$MAX_AGENTS)"
                 return@launch
             }
+            val agentId = UUID.randomUUID().toString()
             agentDao.insert(
                 AgentEntity(
-                    id = UUID.randomUUID().toString(),
+                    id = agentId,
                     name = trimmedName,
                     emailOrId = trimmedId,
                     provider = provider.name,
                     status = AgentStatus.OFFLINE.name,
                 ),
             )
-            _message.value = "Agent $trimmedName added"
+            _message.value = when {
+                provider == Provider.OPENAI && apiKey.isBlank() ->
+                    "Agent $trimmedName added — API key belum diisi, adapter belum aktif"
+                provider == Provider.OPENAI -> {
+                    if (apiKeyStore.saveApiKey(agentId, apiKey)) {
+                        adapterRegistry.register(OpenAiAdapter(agentId, apiKey, usageRecorder))
+                        "Agent $trimmedName added (OpenAI adapter ready)"
+                    } else {
+                        "Agent $trimmedName added — API key gagal disimpan, adapter belum aktif"
+                    }
+                }
+                else -> "Agent $trimmedName added — adapter $provider belum tersedia"
+            }
         }
     }
 
+    /** Delete the agent row AND its live adapter + stored API key. */
     fun deleteAgent(agent: Agent) {
         viewModelScope.launch {
+            adapterRegistry.unregister(agent.id)
+            apiKeyStore.deleteApiKey(agent.id)
             agentDao.byId(agent.id)?.let { agentDao.delete(it) }
             _message.value = "Agent ${agent.name} deleted"
+        }
+    }
+
+    /**
+     * Cold start: rebuild OpenAI adapters for agents whose API key is still
+     * in the Keystore. The registry is in-memory only, so without this the
+     * adapters would vanish on every app restart.
+     */
+    private fun restoreAdapters() {
+        viewModelScope.launch {
+            agentDao.allAgentsOnce()
+                .filter {
+                    runCatching { Provider.valueOf(it.provider) }.getOrDefault(Provider.CUSTOM) == Provider.OPENAI
+                }
+                .forEach { entity ->
+                    val key = apiKeyStore.loadApiKey(entity.id) ?: return@forEach
+                    adapterRegistry.register(OpenAiAdapter(entity.id, key, usageRecorder))
+                }
         }
     }
 
