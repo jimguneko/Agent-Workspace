@@ -655,6 +655,7 @@ private fun AgentDetailTab(
     val vm: AgentDetailViewModel = hiltViewModel()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var reloadTick by remember { mutableStateOf(0) }
     // Custom avatar picker (v1.2 item 17): image → app-private
     // files/avatars/<agentId>.jpg, path stored in agents.avatarUri.
     val pickAvatarLauncher = rememberLauncherForActivityResult(
@@ -677,7 +678,7 @@ private fun AgentDetailTab(
             }
         }
     }
-    var reloadTick by remember { mutableStateOf(0) }
+    val workingIds by deps.workingTracker.working.collectAsState()
     val workingIds by deps.workingTracker.working.collectAsState()
     val waitingIds by deps.workingTracker.waiting.collectAsState()
     val workspaceMode by remember(deps.dataStore) {
