@@ -26,6 +26,12 @@ import kotlinx.coroutines.withTimeout
  *   is returned even when every recipient failed.
  * - Every recipient is audited via [onAudit] (caller writes audit_logs).
  * - Usage is recorded as counts only.
+ * - (v1.2) When [promptBuilder] is set, room Shared Knowledge is
+ *   injected into the prompt (room knowledge -> notebook -> role ->
+ *   message, docs/04 §4) and the injected entry IDs are reported via
+ *   [onKnowledgeInjected] — IDs only, never the text.
+ * - (v1.2) When [workingTracker] is set, the agent is marked Working
+ *   for the whole adapter call (Dashboard badge / Agent Detail).
  */
 class BroadcastUseCase(
     private val broadcastDao: BroadcastDao,
@@ -37,6 +43,12 @@ class BroadcastUseCase(
     private val perAgentTimeoutMillis: Long = 30_000L,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Optional knowledge injection: (roomId, message) -> (prompt, injected entry IDs). */
+    private val promptBuilder: (suspend (roomId: String, message: String) -> Pair<String, List<String>>)? = null,
+    /** Optional Working badge tracker (v1.2 item 8). */
+    private val workingTracker: WorkingTracker? = null,
+    /** Called with injected entry IDs (IDs only) when knowledge was injected. */
+    private val onKnowledgeInjected: (suspend (List<String>) -> Unit)? = null,
 ) {
     suspend operator fun invoke(
         roomId: String,
@@ -81,9 +93,16 @@ class BroadcastUseCase(
             val final = if (adapter == null) {
                 recipient.copy(status = RecipientStatus.FAILED.name, error = "no_adapter")
             } else {
+                // Knowledge injection (v1.2 item 3): room knowledge ->
+                // notebook -> role -> message. IDs only to the audit log.
+                val (prompt, injectedIds) = promptBuilder?.invoke(roomId, trimmed)
+                    ?: (trimmed to emptyList())
+                if (injectedIds.isNotEmpty()) onKnowledgeInjected?.invoke(injectedIds)
                 try {
                     val start = nowMillis()
-                    val result = withTimeout(perAgentTimeoutMillis) { adapter.sendMessage(trimmed) }
+                    val result = workingTracker?.track(recipient.agentId) {
+                        withTimeout(perAgentTimeoutMillis) { adapter.sendMessage(prompt) }
+                    } ?: withTimeout(perAgentTimeoutMillis) { adapter.sendMessage(prompt) }
                     val elapsed = nowMillis() - start
                     usageRecorder.record(
                         recipient.agentId,

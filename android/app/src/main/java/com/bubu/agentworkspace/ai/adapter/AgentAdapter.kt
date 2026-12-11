@@ -25,6 +25,8 @@ data class AdapterResult(
     val tokensOut: Long = 0,
     val responseMillis: Long = 0,
     val error: String? = null, // short error code only, e.g. "timeout" — never a key/body
+    /** The agent's reply text (null when the call failed). Rendered in chat, never logged. */
+    val text: String? = null,
 )
 
 /** Counts-only usage sink. Implementations must never pass message text here. */

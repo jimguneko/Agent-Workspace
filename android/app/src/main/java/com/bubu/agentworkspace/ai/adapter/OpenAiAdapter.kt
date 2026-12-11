@@ -70,6 +70,16 @@ class OpenAiAdapter(
             val usage = runCatching { JSONObject(responseBody).optJSONObject("usage") }.getOrNull()
             val tokensIn = usage?.optLong("prompt_tokens", 0) ?: 0
             val tokensOut = usage?.optLong("completion_tokens", 0) ?: 0
+            // The reply text is returned to the caller (chat / queue) — it is
+            // never logged and never passed to the usage recorder.
+            val replyText = runCatching {
+                JSONObject(responseBody)
+                    .optJSONArray("choices")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("message")
+                    ?.optString("content")
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull()
             usageRecorder.record(
                 agentId,
                 AgentUsageDelta(
@@ -81,7 +91,7 @@ class OpenAiAdapter(
                     responseMillis = elapsed,
                 ),
             )
-            AdapterResult(ok = true, tokensIn = tokensIn, tokensOut = tokensOut, responseMillis = elapsed)
+            AdapterResult(ok = true, tokensIn = tokensIn, tokensOut = tokensOut, responseMillis = elapsed, text = replyText)
         } catch (_: SocketTimeoutException) {
             AdapterResult(ok = false, responseMillis = System.currentTimeMillis() - started, error = "timeout")
         } catch (_: IOException) {

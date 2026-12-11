@@ -41,6 +41,8 @@ data class Ticket(
     /** KontenHub "Queued": approved work waiting for the FIFO worker. Flag only. */
     val isQueued: Boolean = false,
     val queuedAtMillis: Long? = null,
+    /** Set when the ticket first reaches DONE (v1.2: avg open→done stats). Null until then. */
+    val completedAtMillis: Long? = null,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
 ) {
@@ -72,6 +74,19 @@ fun canApprove(
     if (!isSelf) return true
     if (!policy.approverCanSelfApprove) return false
     return !policy.roomRequiresApproval || policy.roomAllowsSelfApprove
+}
+
+/** KontenHub workflow labels (docs/04 §2.1) mapped onto the ticket machine.
+ *  Queued is a FLAG, never a state: REVIEW+queued = "Pending Approval · Queued",
+ *  IN_PROGRESS+queued = "In progress · Queued". */
+fun TicketState.workflowLabel(isQueued: Boolean = false): String = when (this) {
+    TicketState.OPEN -> "Draft"
+    TicketState.CLAIMED -> "Claimed"
+    TicketState.IN_PROGRESS -> if (isQueued) "In progress · Queued" else "In progress"
+    TicketState.BLOCKED -> "Blocked"
+    TicketState.REVIEW -> if (isQueued) "Pending Approval · Queued" else "Pending Approval"
+    TicketState.DONE -> "Posted"
+    TicketState.STAMPED -> "Stamped"
 }
 
 data class TicketApprover(

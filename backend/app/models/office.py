@@ -41,6 +41,9 @@ class Ticket(Base):
     created_by_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     is_queued = Column(Boolean, nullable=False, default=False, index=True)
     queued_at = Column(DateTime(timezone=True), nullable=True)
+    # v1.2 (Group A item 7): set when the ticket first reaches DONE —
+    # avg open→done stats. NULL until then, never invented.
+    completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(),
                         onupdate=func.now(), nullable=False)

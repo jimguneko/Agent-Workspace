@@ -34,6 +34,10 @@ data class MonitorSummary(
     val quotaLimit: Long?,
     val quotaUsed: Long,
     val quotaResetsAtMillis: Long?,
+    /** v1.2 item 7: tickets completed by this agent (all time, DONE/STAMPED). */
+    val ticketsCompleted: Int = 0,
+    /** v1.2 item 7: avg open→done in millis. Null = no completed ticket with a timestamp ("—"). */
+    val avgOpenToDoneMillis: Long? = null,
 )
 
 data class RoomMonitor(

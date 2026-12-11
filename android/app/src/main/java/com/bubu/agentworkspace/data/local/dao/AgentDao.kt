@@ -33,6 +33,10 @@ interface AgentDao {
 
     @Query("UPDATE agents SET status = :status WHERE id = :agentId")
     suspend fun updateStatus(agentId: String, status: String)
+
+    /** Self-approve toggle (v1.2 item 2): default FALSE, 4-eyes rule still applies. */
+    @Query("UPDATE agents SET canSelfApprove = :allowed WHERE id = :agentId")
+    suspend fun updateCanSelfApprove(agentId: String, allowed: Boolean)
 }
 
 @Dao

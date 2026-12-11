@@ -1,5 +1,11 @@
 package com.bubu.agentworkspace.ui.agent
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.infiniteTransition
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +18,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.TicketState
@@ -34,10 +42,22 @@ fun AgentDetailScreen(
     isRemoteMode: Boolean,
     onIssueToken: (String) -> Unit,
     onRevokeToken: (String) -> Unit,
+    /** v1.2 item 8: live Working / Waiting state from WorkingTracker. */
+    isWorking: Boolean = false,
+    isWaiting: Boolean = false,
+    /** v1.2 item 2: per-agent self-approve toggle (default FALSE). Null = hidden. */
+    onToggleSelfApprove: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
     val newToken by viewModel.newTokenOnce.collectAsState()
+    val pulse = rememberInfiniteTransition(label = "detail-working-pulse")
+    val pulseAlpha by pulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "detail-working-alpha",
+    )
     Column(modifier.padding(16.dp)) {
         when (val s = state) {
             AgentDetailUiState.Loading -> CircularProgressIndicator()
@@ -47,10 +67,17 @@ fun AgentDetailScreen(
                 val agent = detail.agent
                 Row {
                     Text(agent.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    // Working badge (Musenatix doc) + online dot.
+                    // Working badge (Musenatix doc) + online dot — pulsing while an adapter call is in flight.
+                    val statusLabel = when {
+                        isWorking -> "● Working"
+                        isWaiting -> "● Waiting"
+                        agent.status == AgentStatus.WORKING -> "● Working"
+                        else -> "● ${agent.status.name}"
+                    }
                     Text(
-                        if (agent.status == AgentStatus.WORKING) "● Working" else "● ${agent.status.name}",
+                        statusLabel,
                         style = MaterialTheme.typography.labelMedium,
+                        modifier = if (isWorking) Modifier.graphicsLayer { alpha = pulseAlpha } else Modifier,
                     )
                 }
                 Text("${agent.provider} • ${agent.emailOrId}", style = MaterialTheme.typography.bodyMedium)
@@ -68,8 +95,13 @@ fun AgentDetailScreen(
                             if (n > 0) Text("- ${ticketState.name}: $n", style = MaterialTheme.typography.bodySmall)
                         }
                         detail.avgResponseMillis?.let { Text("Avg response: $it ms", style = MaterialTheme.typography.bodySmall) }
+                            ?: Text("Avg response: —", style = MaterialTheme.typography.bodySmall)
                         detail.avgOpenToDoneMillis?.let { Text("Avg open → done: $it ms", style = MaterialTheme.typography.bodySmall) }
-                        Text("Assigned channels: ${detail.assignedChannels.joinToString { it.name }}", style = MaterialTheme.typography.bodySmall)
+                            ?: Text("Avg open → done: —", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Assigned channels (co-manager + ticket rooms): ${detail.assignedChannels.joinToString { it.name }.ifBlank { "—" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -83,6 +115,9 @@ fun AgentDetailScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Recent activity", style = MaterialTheme.typography.titleMedium)
+                if (detail.recentActivity.isEmpty()) {
+                    Text("No activity yet.", style = MaterialTheme.typography.bodySmall)
+                }
                 LazyColumn {
                     items(detail.recentActivity) { line -> Text("- $line", style = MaterialTheme.typography.bodySmall) }
                 }
@@ -104,6 +139,14 @@ fun AgentDetailScreen(
                     detail.webhookUrl?.let { Text("Webhook: $it", style = MaterialTheme.typography.bodySmall) }
                 }
                 Text("Self-approve: ${if (detail.canSelfApprove) "allowed (see 4-eyes rule)" else "not allowed"}", style = MaterialTheme.typography.bodySmall)
+                // v1.2 item 2: per-agent self-approve toggle. Default FALSE;
+                // even when allowed, the room must also allow self-approve
+                // (Ticket.canApprove) — there is no owner bypass.
+                onToggleSelfApprove?.let { toggle ->
+                    OutlinedButton(onClick = { toggle(!detail.canSelfApprove) }) {
+                        Text(if (detail.canSelfApprove) "Disable self-approve" else "Enable self-approve")
+                    }
+                }
             }
         }
     }

@@ -14,6 +14,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,8 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.bubu.agentworkspace.domain.model.AttachmentKind
 import com.bubu.agentworkspace.domain.model.ComposerAttachment
+import com.bubu.agentworkspace.domain.model.Role
 import com.bubu.agentworkspace.domain.usecase.MentionParser
 
 /**
@@ -64,9 +67,16 @@ fun OfficeScreen(
         )
         Column(Modifier.weight(1f).padding(8.dp)) {
             state.error?.let { Text(it) }
+            state.notice?.let { Text(it) }
+            // "Waiting:" — agents @-mentioned that have not replied yet (v1.2 item 8).
+            if (state.waitingAgentNames.isNotEmpty()) {
+                Text("Waiting: ${state.waitingAgentNames.joinToString(", ")}")
+            }
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Chat") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Tasks") })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Queue") })
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Knowledge") })
             }
             when (tab) {
                 0 -> Column(Modifier.weight(1f)) {
@@ -99,8 +109,42 @@ fun OfficeScreen(
                     tickets = state.tickets,
                     onMoveTicket = { ticket, to -> viewModel.moveTicket(ticket, to) },
                     onOpenAgent = onOpenAgentDetail,
+                    onApproveTicket = { ticket, note -> viewModel.approveTicket(ticket, note) },
+                    onRejectTicket = { ticket, note -> viewModel.rejectTicket(ticket, note) },
+                    onQueueTicket = { ticket -> viewModel.queueTicket(ticket) },
+                    // Approve/Reject buttons show for role/delegated approvers
+                    // on someone else's ticket (4-eyes strict default; the
+                    // ViewModel re-checks the full policy on click).
+                    canApproveTicket = { ticket ->
+                        (state.currentRole == Role.ADMIN || state.currentRole == Role.MODERATOR ||
+                            state.currentRole == Role.REVIEWER ||
+                            state.ticketApprovers.any { it.ticketId == ticket.id } ||
+                            state.roomApprovers.any { it.roomId == ticket.roomId }) &&
+                            ticket.assigneeId != state.currentUserId
+                    },
+                    canManageApprovers = state.currentRole == Role.ADMIN || state.currentRole == Role.MODERATOR,
+                    agents = state.agents,
+                    ticketApprovers = state.ticketApprovers,
+                    roomApprovers = state.roomApprovers,
+                    onLoadApprovers = { ticket -> viewModel.loadApprovers(ticket.id, ticket.roomId) },
+                    onGrantApprover = { ticket, agentId -> viewModel.grantApprover(ticket.id, agentId) },
+                    onRevokeApprover = { ticket, agentId -> viewModel.revokeApprover(ticket.id, agentId) },
+                    onGrantRoomApprover = { roomId, agentId -> viewModel.grantRoomApprover(roomId, agentId) },
+                    onRevokeRoomApprover = { roomId, agentId -> viewModel.revokeRoomApprover(roomId, agentId) },
+                    currentRole = state.currentRole,
                     modifier = Modifier.weight(1f),
                 )
+                2 -> QueueScreen(
+                    queueItems = state.queueItems,
+                    modifier = Modifier.weight(1f),
+                )
+                3 -> {
+                    val knowledgeViewModel: KnowledgeViewModel = hiltViewModel()
+                    LaunchedEffect(selected?.id) {
+                        knowledgeViewModel.load(selected?.id, state.currentUserId)
+                    }
+                    KnowledgeScreen(viewModel = knowledgeViewModel, modifier = Modifier.weight(1f))
+                }
             }
         }
     }

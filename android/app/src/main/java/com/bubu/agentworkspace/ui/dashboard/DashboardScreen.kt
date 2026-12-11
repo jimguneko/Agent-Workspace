@@ -1,5 +1,11 @@
 package com.bubu.agentworkspace.ui.dashboard
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.infiniteTransition
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
@@ -51,6 +58,7 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
 ) {
     val agents by viewModel.agents.collectAsState()
+    val workingAgentIds by viewModel.workingAgentIds.collectAsState()
     val pendingCount by viewModel.pendingCount.collectAsState()
     val message by viewModel.message.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
@@ -91,6 +99,7 @@ fun DashboardScreen(
         items(agents, key = { it.id }) { agent ->
             AgentCard(
                 agent = agent,
+                isWorking = workingAgentIds.contains(agent.id),
                 onOpen = { onOpenAgent(agent.id) },
                 onEdit = { onOpenAgent(agent.id) },
                 onDelete = { agentToDelete = agent },
@@ -134,11 +143,21 @@ fun DashboardScreen(
 @Composable
 private fun AgentCard(
     agent: Agent,
+    isWorking: Boolean = false,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onLogout: () -> Unit,
 ) {
+    // Pulsing "Working" badge (v1.2 item 8): set while an adapter call
+    // for this agent is in flight (WorkingTracker).
+    val pulse = rememberInfiniteTransition(label = "working-pulse")
+    val pulseAlpha by pulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "working-alpha",
+    )
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -148,7 +167,16 @@ private fun AgentCard(
                     modifier = Modifier.size(40.dp),
                 )
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(agent.name, style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(agent.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (isWorking) {
+                            Text(
+                                "● Working",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.graphicsLayer { alpha = pulseAlpha },
+                            )
+                        }
+                    }
                     Text(agent.emailOrId, style = MaterialTheme.typography.bodySmall)
                     Text(
                         "${agent.provider} • ${agent.status}" +

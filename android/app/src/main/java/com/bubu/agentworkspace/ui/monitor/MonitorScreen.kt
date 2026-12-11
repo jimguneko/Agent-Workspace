@@ -95,6 +95,12 @@ fun AgentUsageCard(summary: MonitorSummary) {
                     "Avg response ${usage.avgResponseMillis} ms",
                 style = MaterialTheme.typography.bodySmall,
             )
+            // v1.2 item 7: team activity statistics per agent. "—" when no data — never invented.
+            Text(
+                "Tickets completed: ${summary.ticketsCompleted} • " +
+                    "Avg open → done: ${summary.avgOpenToDoneMillis?.let { "$it ms" } ?: "—"}",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

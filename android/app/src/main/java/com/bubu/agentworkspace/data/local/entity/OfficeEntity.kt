@@ -68,6 +68,8 @@ data class TicketEntity(
     /** KontenHub "Queued" — a FLAG, not a state (docs/04 §2.1). */
     val isQueued: Boolean = false,
     val queuedAtMillis: Long? = null,
+    /** Set when the ticket first reaches DONE (v1.2: avg open→done stats). Null until then. */
+    val completedAtMillis: Long? = null,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
 )

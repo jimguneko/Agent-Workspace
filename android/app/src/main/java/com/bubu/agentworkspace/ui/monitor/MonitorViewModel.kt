@@ -3,6 +3,7 @@ package com.bubu.agentworkspace.ui.monitor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bubu.agentworkspace.data.local.dao.AgentDao
+import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.MonitorSummary
@@ -32,6 +33,7 @@ sealed interface MonitorUiState {
 class MonitorViewModel @Inject constructor(
     private val monitorUseCase: MonitorUseCase,
     private val agentDao: AgentDao,
+    private val ticketDao: TicketDao,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<MonitorUiState>(MonitorUiState.Loading)
@@ -58,6 +60,9 @@ class MonitorViewModel @Inject constructor(
                                 usage = usage, quotaLimit = agent.quotaLimit,
                                 quotaUsed = agent.quotaUsed,
                                 quotaResetsAtMillis = agent.quotaResetsAtMillis,
+                                // v1.2 item 7: real ticket stats, "—" when no data.
+                                ticketsCompleted = ticketDao.completedCountForAssignee(agent.id),
+                                avgOpenToDoneMillis = ticketDao.avgOpenToDoneMillis(agent.id),
                             )
                         }.sortedByDescending { it.usage.totalTokens },
                     )

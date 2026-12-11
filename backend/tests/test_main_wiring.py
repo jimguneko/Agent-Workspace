@@ -51,7 +51,7 @@ class TestMainWiring(unittest.TestCase):
         self.assertEqual(r.json(), {"status": "ok"})
 
     def test_office_router_registered(self):
-        self.assertEqual(len(office.router.routes), 17)
+        self.assertEqual(len(office.router.routes), 23)
 
     def test_protected_endpoints_401_without_token(self):
         cases = [

@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.bubu.agentworkspace.data.local.entity.AuditLogEntity
 import com.bubu.agentworkspace.data.local.entity.BriefingScheduleEntity
 import com.bubu.agentworkspace.data.local.entity.JobQueueEntity
 import com.bubu.agentworkspace.data.local.entity.KnowledgeEntryEntity
@@ -69,6 +70,14 @@ interface TicketDao {
 
     @Query("SELECT * FROM tickets WHERE assigneeId = :agentId ORDER BY updatedAtMillis DESC")
     suspend fun forAssignee(agentId: String): List<TicketEntity>
+
+    /** Tickets completed per agent (Monitor / Agent Detail, v1.2 item 7). */
+    @Query("SELECT COUNT(*) FROM tickets WHERE assigneeId = :agentId AND state IN ('DONE','STAMPED')")
+    suspend fun completedCountForAssignee(agentId: String): Int
+
+    /** Avg open→done time per agent, in millis. Null when no completed ticket has a timestamp. */
+    @Query("SELECT CAST(AVG(completedAtMillis - createdAtMillis) AS INTEGER) FROM tickets WHERE assigneeId = :agentId AND state IN ('DONE','STAMPED') AND completedAtMillis IS NOT NULL")
+    suspend fun avgOpenToDoneMillis(agentId: String): Long?
 }
 
 data class StateCount(val state: String, val n: Int)
@@ -109,6 +118,10 @@ interface JobQueueDao {
     @Query("SELECT * FROM job_queue WHERE status IN ('QUEUED','RUNNING') ORDER BY createdAtMillis ASC")
     suspend fun pending(): List<JobQueueEntity>
 
+    /** Live queue-status view (v1.2 item 2): all queued/running/failed jobs, oldest first. */
+    @Query("SELECT * FROM job_queue ORDER BY createdAtMillis ASC")
+    fun allFlow(): Flow<List<JobQueueEntity>>
+
     /** Startup recovery (docs/04 §2.4): stale RUNNING jobs are re-queued once. */
     @Query("UPDATE job_queue SET status = 'QUEUED', updatedAtMillis = :nowMillis WHERE status = 'RUNNING' AND updatedAtMillis < :staleBeforeMillis")
     suspend fun requeueStaleRunning(staleBeforeMillis: Long, nowMillis: Long): Int
@@ -139,6 +152,10 @@ interface KnowledgeDao {
 
     @Query("SELECT * FROM knowledge_entries WHERE roomId = :roomId AND allowAiRead = 1 ORDER BY updatedAtMillis DESC")
     suspend fun readableForRoom(roomId: String): List<KnowledgeEntryEntity>
+
+    /** Global Notebook entries, one-shot (for prompt injection). */
+    @Query("SELECT * FROM knowledge_entries WHERE roomId IS NULL OR isGlobal = 1 ORDER BY updatedAtMillis DESC")
+    suspend fun globalOnce(): List<KnowledgeEntryEntity>
 }
 
 @Dao
@@ -151,4 +168,18 @@ interface BriefingScheduleDao {
 
     @Query("SELECT * FROM briefing_schedules WHERE enabled = 1")
     suspend fun allEnabled(): List<BriefingScheduleEntity>
+}
+
+/** Solo audit log (v1.2 item 4). Metadata only — never message/prompt text. */
+@Dao
+interface AuditLogDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: AuditLogEntity)
+
+    /** Last rows where the agent is the actor OR the target (Agent Detail "Recent activity"). */
+    @Query("SELECT * FROM audit_logs WHERE targetId = :agentId OR actorId = :agentId ORDER BY createdAtMillis DESC LIMIT :limit")
+    suspend fun recentFor(agentId: String, limit: Int): List<AuditLogEntity>
+
+    @Query("SELECT * FROM audit_logs ORDER BY createdAtMillis DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<AuditLogEntity>
 }

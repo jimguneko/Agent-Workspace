@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.bubu.agentworkspace.data.local.dao.AgentDao
 import com.bubu.agentworkspace.data.local.dao.AgentSettingsDao
 import com.bubu.agentworkspace.data.local.dao.AgentUsageDao
+import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.BriefingScheduleDao
 import com.bubu.agentworkspace.data.local.dao.BroadcastDao
 import com.bubu.agentworkspace.data.local.dao.JobQueueDao
@@ -19,6 +20,7 @@ import com.bubu.agentworkspace.data.local.dao.UserDao
 import com.bubu.agentworkspace.data.local.entity.AgentEntity
 import com.bubu.agentworkspace.data.local.entity.AgentSettingsEntity
 import com.bubu.agentworkspace.data.local.entity.AgentUsageEntity
+import com.bubu.agentworkspace.data.local.entity.AuditLogEntity
 import com.bubu.agentworkspace.data.local.entity.BriefingScheduleEntity
 import com.bubu.agentworkspace.data.local.entity.BroadcastEntity
 import com.bubu.agentworkspace.data.local.entity.BroadcastRecipientEntity
@@ -38,7 +40,9 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
  * v1: Broadcast + Monitor + Keep-Alive baseline.
  * v2: Office / queue / briefing / knowledge tables (docs/04) + the
  *     channel / self-approve / webhook columns on rooms + agents.
- * API keys are NOT stored here — they live in Android Keystore.
+ * v3: Solo audit log table (docs/13) + tickets.completedAtMillis
+ *     (avg open→done stats). API keys are NOT stored here — they
+ *     live in Android Keystore.
  *
  * The migration is explicit (no destructive fallback): user data must
  * survive an update, same as the APK signing key must survive (docs/06).
@@ -60,8 +64,9 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
         KnowledgeEntryEntity::class,
         BriefingScheduleEntity::class,
         MessageAckEntity::class,
+        AuditLogEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -77,6 +82,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun jobQueueDao(): JobQueueDao
     abstract fun knowledgeDao(): KnowledgeDao
     abstract fun briefingScheduleDao(): BriefingScheduleDao
+    abstract fun auditLogDao(): AuditLogDao
 
     companion object {
         const val DATABASE_NAME = "agent_workspace.db"
@@ -173,6 +179,23 @@ abstract class AppDatabase : RoomDatabase() {
                         "FOREIGN KEY(`messageId`) REFERENCES `messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_acks_messageId` ON `message_acks` (`messageId`)")
+            }
+        }
+
+        /** v2 -> v3: Solo audit log + tickets.completedAtMillis (docs/13). */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `audit_logs` (" +
+                        "`id` TEXT NOT NULL, `action` TEXT NOT NULL, `actorId` TEXT NOT NULL, " +
+                        "`targetId` TEXT NOT NULL, `targetType` TEXT NOT NULL, " +
+                        "`detail` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_targetId` ON `audit_logs` (`targetId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_actorId` ON `audit_logs` (`actorId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_createdAtMillis` ON `audit_logs` (`createdAtMillis`)")
+                db.execSQL("ALTER TABLE tickets ADD COLUMN completedAtMillis INTEGER")
             }
         }
     }

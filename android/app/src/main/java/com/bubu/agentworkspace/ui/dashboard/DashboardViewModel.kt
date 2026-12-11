@@ -11,6 +11,7 @@ import com.bubu.agentworkspace.di.AdapterRegistry
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.Provider
+import com.bubu.agentworkspace.domain.usecase.WorkingTracker
 import com.bubu.agentworkspace.security.ApiKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -31,6 +32,7 @@ class DashboardViewModel @Inject constructor(
     private val apiKeyStore: ApiKeyStore,
     private val adapterRegistry: AdapterRegistry,
     private val usageRecorder: UsageRecorder,
+    workingTracker: WorkingTracker,
 ) : ViewModel() {
 
     companion object {
@@ -41,6 +43,9 @@ class DashboardViewModel @Inject constructor(
     val agents: StateFlow<List<Agent>> = agentDao.allAgents()
         .map { entities -> entities.map { it.toDomainAgent() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Agent ids currently inside an adapter call (v1.2 item 8: Working badge). */
+    val workingAgentIds: StateFlow<Set<String>> = workingTracker.working
 
     private val _pendingCount = MutableStateFlow(0)
     val pendingCount: StateFlow<Int> = _pendingCount.asStateFlow()

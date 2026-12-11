@@ -10,6 +10,7 @@ import androidx.hilt.work.HiltWorker
 import com.bubu.agentworkspace.domain.model.JobQueueItem
 import com.bubu.agentworkspace.domain.model.JobStatus
 import com.bubu.agentworkspace.domain.model.TicketState
+import com.bubu.agentworkspace.domain.usecase.AuditLogger
 import com.bubu.agentworkspace.domain.usecase.TicketQueueUseCase
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -70,6 +71,7 @@ class QueueWorker @AssistedInject constructor(
     private val jobQueueDao: JobQueueDao,
     private val ticketDao: TicketDao,
     private val jobRunner: JobRunner,
+    private val auditLogger: AuditLogger,
     private val queueUseCase: TicketQueueUseCase = TicketQueueUseCase(),
 ) : CoroutineWorker(appContext, params) {
 
@@ -96,10 +98,14 @@ class QueueWorker @AssistedInject constructor(
             }
             is TicketQueueUseCase.AttemptResult.Exhausted -> {
                 jobQueueDao.update(outcome.job.copy(status = JobStatus.FAILED, updatedAtMillis = System.currentTimeMillis()).toEntity())
+                auditLogger.log(
+                    "ticket.queue_exhausted", "worker", job.ticketId, "ticket",
+                    "attempts=${outcome.job.attempts} last_error=${outcome.job.lastError ?: ""}",
+                )
                 // Failed-after-retries -> ticket BLOCKED + audit + WS (docs/04 §2.4).
-                // The audit/WS emit is done by the caller (OrchestratorService
-                // integration, docs/05 TODO); here we apply the state change
-                // through the guarded transition only.
+                // The audit row above is the Solo record; the WS emit is done
+                // by the caller (OrchestratorService integration, docs/05 TODO).
+                // Here we apply the state change through the guarded transition only.
                 ticketDao.byId(job.ticketId)?.let { ticket ->
                     val from = runCatching { TicketState.valueOf(ticket.state) }.getOrNull()
                     if (from != null && TicketState.canTransition(from, TicketState.BLOCKED)) {
@@ -110,6 +116,7 @@ class QueueWorker @AssistedInject constructor(
                                 updatedAtMillis = System.currentTimeMillis(),
                             ),
                         )
+                        auditLogger.log("ticket.transition", "worker", ticket.id, "ticket", "$from->BLOCKED")
                     }
                 }
             }

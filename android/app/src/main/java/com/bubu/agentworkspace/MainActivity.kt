@@ -61,6 +61,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.bubu.agentworkspace.data.local.dao.AgentDao
+import com.bubu.agentworkspace.data.local.dao.AuditLogDao
 import com.bubu.agentworkspace.data.local.dao.RoomDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
 import com.bubu.agentworkspace.data.local.entity.RoomEntity
@@ -70,12 +71,16 @@ import com.bubu.agentworkspace.domain.model.AgentDetail
 import com.bubu.agentworkspace.domain.model.AgentStatus
 import com.bubu.agentworkspace.domain.model.AgentUsageSummary
 import com.bubu.agentworkspace.domain.model.AttachmentKind
+import com.bubu.agentworkspace.domain.model.ChannelType
 import com.bubu.agentworkspace.domain.model.ComposerAttachment
+import com.bubu.agentworkspace.domain.model.OfficeChannel
 import com.bubu.agentworkspace.domain.model.Provider
 import com.bubu.agentworkspace.domain.model.Role
 import com.bubu.agentworkspace.domain.model.TicketState
+import com.bubu.agentworkspace.domain.usecase.AuditLogger
 import com.bubu.agentworkspace.domain.usecase.KeepAliveUseCase
 import com.bubu.agentworkspace.domain.usecase.MonitorUseCase
+import com.bubu.agentworkspace.domain.usecase.WorkingTracker
 import com.bubu.agentworkspace.security.ApiKeyStore
 import com.bubu.agentworkspace.security.AppLockManager
 import com.bubu.agentworkspace.security.AppLockState
@@ -122,6 +127,9 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var agentDao: AgentDao
     @Inject lateinit var roomDao: RoomDao
     @Inject lateinit var ticketDao: TicketDao
+    @Inject lateinit var auditLogDao: AuditLogDao
+    @Inject lateinit var workingTracker: WorkingTracker
+    @Inject lateinit var auditLogger: AuditLogger
     @Inject lateinit var keepAliveUseCase: KeepAliveUseCase
     @Inject lateinit var monitorUseCase: MonitorUseCase
     @Inject lateinit var adapterRegistry: AdapterRegistry
@@ -505,7 +513,11 @@ private fun AppNav(
                 AgentDetailTab(
                     agentId = agentId,
                     agentDao = agentDao,
+                    roomDao = roomDao,
                     ticketDao = ticketDao,
+                    auditLogDao = auditLogDao,
+                    workingTracker = workingTracker,
+                    auditLogger = auditLogger,
                     monitorUseCase = monitorUseCase,
                     onTokenUnavailable = { scope.launch { snackbarHostState.showSnackbar("Agent tokens are Remote-mode only") } },
                 )
@@ -598,12 +610,20 @@ private fun SessionTab(
 private fun AgentDetailTab(
     agentId: String,
     agentDao: AgentDao,
+    roomDao: RoomDao,
     ticketDao: TicketDao,
+    auditLogDao: AuditLogDao,
+    workingTracker: WorkingTracker,
+    auditLogger: AuditLogger,
     monitorUseCase: MonitorUseCase,
     onTokenUnavailable: () -> Unit,
 ) {
     val vm: AgentDetailViewModel = hiltViewModel()
-    LaunchedEffect(agentId) {
+    val scope = rememberCoroutineScope()
+    var reloadTick by remember { mutableStateOf(0) }
+    val workingIds by workingTracker.working.collectAsState()
+    val waitingIds by workingTracker.waiting.collectAsState()
+    LaunchedEffect(agentId, reloadTick) {
         val entity = agentDao.byId(agentId)
         if (entity == null) {
             vm.loadError("Agent not found")
@@ -615,20 +635,43 @@ private fun AgentDetailTab(
             }.eachCount()
             val usageToday = monitorUseCase.usageFor(agentId, com.bubu.agentworkspace.domain.model.UsageRange.TODAY)
             val usage7d = monitorUseCase.usageFor(agentId, com.bubu.agentworkspace.domain.model.UsageRange.LAST_7_DAYS)
+            // Assigned channels (v1.2 item 4), honestly sourced — Solo has
+            // no RoomMember DAO, so: rooms the agent co-manages + rooms of
+            // tickets assigned to the agent. No membership is invented.
+            val allRooms = roomDao.allRoomsOnce()
+            val coManaged = allRooms.filter { it.coManagerAgentId == agentId }
+            val ticketRooms = tickets.map { it.roomId }.distinct()
+                .mapNotNull { roomId -> allRooms.firstOrNull { it.id == roomId } }
+            val assignedChannels = (coManaged + ticketRooms).distinctBy { it.id }.map { room ->
+                OfficeChannel(
+                    id = room.id,
+                    name = room.name,
+                    channelType = runCatching { ChannelType.valueOf(room.channelType) }
+                        .getOrDefault(ChannelType.GENERAL),
+                    isDm = room.isDm,
+                    coManagerAgentId = room.coManagerAgentId,
+                )
+            }
+            // Recent activity (v1.2 item 4): real Solo audit log, last 10.
+            val dateFormat = java.text.DateFormat.getDateTimeInstance()
+            val recentActivity = auditLogDao.recentFor(agentId, 10).map { row ->
+                val whenText = dateFormat.format(java.util.Date(row.createdAtMillis))
+                "${row.action} — ${row.detail.ifBlank { row.targetType }} — $whenText"
+            }
             vm.load(
                 AgentDetail(
                     agent = agent,
                     isOnline = vm.isOnline(agent.lastSeenAtMillis),
-                    assignedChannels = emptyList(), // channels come from RoomMember rows (Remote) — Solo has no member DAO yet
+                    assignedChannels = assignedChannels,
                     ticketsByState = byState,
                     ticketsCompleted = byState[TicketState.DONE] ?: 0,
                     ticketsInReview = byState[TicketState.REVIEW] ?: 0,
                     ticketsBlocked = byState[TicketState.BLOCKED] ?: 0,
                     avgResponseMillis = usage7d.avgResponseMillis.takeIf { usage7d.apiCalls > 0 },
-                    avgOpenToDoneMillis = null, // needs ticket history timestamps — not stored yet
+                    avgOpenToDoneMillis = ticketDao.avgOpenToDoneMillis(agentId),
                     usageToday = AgentUsageSummary(usageToday.messagesSent, usageToday.messagesReceived, usageToday.tokensIn, usageToday.tokensOut, usageToday.apiCalls, usageToday.errors),
                     usage7d = AgentUsageSummary(usage7d.messagesSent, usage7d.messagesReceived, usage7d.tokensIn, usage7d.tokensOut, usage7d.apiCalls, usage7d.errors),
-                    recentActivity = emptyList(), // no Solo audit table yet — not invented
+                    recentActivity = recentActivity,
                     hasServerToken = false, // Solo agents have no server token
                     webhookUrl = entity.webhookUrl,
                     canSelfApprove = entity.canSelfApprove,
@@ -641,6 +684,16 @@ private fun AgentDetailTab(
         isRemoteMode = false,
         onIssueToken = { onTokenUnavailable() },
         onRevokeToken = { onTokenUnavailable() },
+        isWorking = workingIds.contains(agentId),
+        isWaiting = waitingIds.containsKey(agentId),
+        // Self-approve toggle (v1.2 item 2): Solo owner only, audited.
+        onToggleSelfApprove = { allowed ->
+            scope.launch {
+                agentDao.updateCanSelfApprove(agentId, allowed)
+                auditLogger.log("self_approve.changed", "owner", agentId, "agent", if (allowed) "enabled" else "disabled")
+                reloadTick++
+            }
+        },
     )
 }
 

@@ -9,6 +9,9 @@ endpoints in the whole app are GET /health and POST /auth/room/join
 Endpoints:
   POST /api/v1/rooms/dm            create DM (idempotent, exactly 2 members)
   POST /api/v1/tickets/{id}/queue  queue a ticket (approval-gated)
+  POST /api/v1/tickets/{id}/approve  review -> done (4-eyes, stamps completed_at)
+  GET/POST/DELETE /api/v1/tickets/{id}/approvers  delegated approve rights (Admin/Moderator)
+  GET/POST/DELETE /api/v1/rooms/{id}/approvers    room-level approvers (Admin/Moderator)
   POST /api/v1/rooms/{id}/briefing/run      manual briefing (Admin only)
   GET/POST /api/v1/rooms/{id}/briefing/schedule
   GET/POST /api/v1/knowledge (+ /{id}/append, /{id}/rewrite)
@@ -27,6 +30,7 @@ mis-wired deploy fails closed instead of silently serving nothing.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -36,6 +40,7 @@ from app.core.agent_tokens import generate_token, hash_token, verify_token
 from app.core.knowledge import ai_append, ai_append_allowed
 from app.core.ticket_rules import can_approve, can_queue
 from app.core.security import get_current_user, require_role
+from app.models.core import Agent, Room
 from app.models.office import (
     AgentToken, BriefingSchedule, JobQueue, KnowledgeEntry, Message,
     MessageAck, RoomApprover, RoomMember, RoomReadState, Ticket,
@@ -129,6 +134,11 @@ class AckInboxRequest(BaseModel):
     message_ids: list[uuid.UUID] = []
 
 
+class GrantApproverRequest(BaseModel):
+    approver_id: uuid.UUID
+    scope: str = Field(default="ticket", pattern="^(ticket|broadcast|all)$")
+
+
 # ---------------------------------------------------------------------------
 # Rooms / DM
 # ---------------------------------------------------------------------------
@@ -207,23 +217,142 @@ async def queue_ticket(ticket_id: uuid.UUID, body: QueueTicketRequest,
 @router.post("/tickets/{ticket_id}/approve")
 async def approve_ticket(ticket_id: uuid.UUID, user: dict = Depends(get_current_user)):
     """review -> done, 4-eyes enforced via can_approve (docs/04 §2.3).
-    Self-approval needs can_self_approve + room allowance; the caller
-    supplies those flags from the agents/rooms tables in the full app."""
+    Self-approval needs can_self_approve + room allowance. The agent
+    flag is read from the agents table when the caller is an agent
+    (v1.2); human callers use the strict default. Approving stamps
+    completed_at (v1.2 item 7, avg open→done)."""
     session = _require_session()
     async with session:
         ticket = await session.get(Ticket, ticket_id)
         if ticket is None or ticket.state != "review":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                 detail="Ticket is not in review")
-        # can_self_approve / room flags are read from the agent + room rows
-        # in the full app; default here is the strict rule (no self-approve).
-        if not can_approve(ticket.assignee_id, user["id"], can_self_approve=False,
+        can_self = False
+        if user.get("kind") == "agent":
+            agent = await session.get(Agent, uuid.UUID(str(user["id"])))
+            can_self = bool(agent is not None and agent.can_self_approve)
+        if not can_approve(ticket.assignee_id, user["id"], can_self_approve=can_self,
                            room_requires_approval=True, room_allows_self_approve=False):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                                 detail="Self-approval is not allowed (4-eyes rule)")
         ticket.state = "done"
+        ticket.completed_at = datetime.now(timezone.utc)
         await session.commit()
-        return {"ticket_id": str(ticket.id), "state": "done"}
+        return {"ticket_id": str(ticket.id), "state": "done",
+                "completed_at": ticket.completed_at.isoformat()}
+
+
+# ---------------------------------------------------------------------------
+# Approver delegation (docs/04 §2.2, v1.2 item 2)
+# ---------------------------------------------------------------------------
+
+def _approver_out(row) -> dict:
+    return {
+        "approver_id": str(row.approver_id),
+        "granted_by_id": str(row.granted_by_id),
+        "granted_at": row.granted_at.isoformat() if row.granted_at else None,
+    }
+
+
+@router.get("/tickets/{ticket_id}/approvers")
+async def list_ticket_approvers(ticket_id: uuid.UUID,
+                                user: dict = Depends(get_current_user)):
+    """Delegated approvers for one ticket (Admin/Moderator grant them)."""
+    session = _require_session()
+    async with session:
+        if await session.get(Ticket, ticket_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+        rows = await session.execute(
+            select(TicketApprover).where(TicketApprover.ticket_id == ticket_id))
+        return [_approver_out(a) for a in rows.scalars().all()]
+
+
+@router.post("/tickets/{ticket_id}/approvers", status_code=status.HTTP_201_CREATED)
+async def grant_ticket_approver(ticket_id: uuid.UUID, body: GrantApproverRequest,
+                                user: dict = Depends(require_role("ADMIN", "MODERATOR"))):
+    """Grant approve rights for one ticket. Idempotent: granting twice
+    returns the existing row. Revoking never invalidates approvals
+    already given."""
+    session = _require_session()
+    async with session:
+        if await session.get(Ticket, ticket_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+        existing = await session.get(TicketApprover, (ticket_id, body.approver_id))
+        if existing is not None:
+            return {"ticket_id": str(ticket_id), "approver_id": str(body.approver_id),
+                    "existing": True}
+        row = TicketApprover(ticket_id=ticket_id, approver_id=body.approver_id,
+                             granted_by_id=uuid.UUID(str(user["id"])))
+        session.add(row)
+        await session.commit()
+        return {"ticket_id": str(ticket_id), "approver_id": str(body.approver_id),
+                "existing": False}
+
+
+@router.delete("/tickets/{ticket_id}/approvers/{approver_id}")
+async def revoke_ticket_approver(ticket_id: uuid.UUID, approver_id: uuid.UUID,
+                                 user: dict = Depends(require_role("ADMIN", "MODERATOR"))):
+    session = _require_session()
+    async with session:
+        row = await session.get(TicketApprover, (ticket_id, approver_id))
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Approver not found")
+        await session.delete(row)
+        await session.commit()
+        return {"ticket_id": str(ticket_id), "approver_id": str(approver_id),
+                "revoked": True}
+
+
+@router.get("/rooms/{room_id}/approvers")
+async def list_room_approvers(room_id: uuid.UUID,
+                               user: dict = Depends(get_current_user)):
+    """Room-level approvers (scope ticket|broadcast|all)."""
+    session = _require_session()
+    async with session:
+        if await session.get(Room, room_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found")
+        rows = await session.execute(
+            select(RoomApprover).where(RoomApprover.room_id == room_id))
+        return [
+            {"user_or_agent_id": str(a.user_or_agent_id), "scope": a.scope,
+             "granted_by_id": str(a.granted_by_id),
+             "granted_at": a.granted_at.isoformat() if a.granted_at else None}
+            for a in rows.scalars().all()
+        ]
+
+
+@router.post("/rooms/{room_id}/approvers", status_code=status.HTTP_201_CREATED)
+async def grant_room_approver(room_id: uuid.UUID, body: GrantApproverRequest,
+                               user: dict = Depends(require_role("ADMIN", "MODERATOR"))):
+    session = _require_session()
+    async with session:
+        if await session.get(Room, room_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found")
+        existing = await session.get(RoomApprover, (room_id, body.approver_id))
+        if existing is not None:
+            return {"room_id": str(room_id), "user_or_agent_id": str(body.approver_id),
+                    "existing": True}
+        row = RoomApprover(room_id=room_id, user_or_agent_id=body.approver_id,
+                           scope=body.scope,
+                           granted_by_id=uuid.UUID(str(user["id"])))
+        session.add(row)
+        await session.commit()
+        return {"room_id": str(room_id), "user_or_agent_id": str(body.approver_id),
+                "scope": body.scope, "existing": False}
+
+
+@router.delete("/rooms/{room_id}/approvers/{approver_id}")
+async def revoke_room_approver(room_id: uuid.UUID, approver_id: uuid.UUID,
+                                user: dict = Depends(require_role("ADMIN", "MODERATOR"))):
+    session = _require_session()
+    async with session:
+        row = await session.get(RoomApprover, (room_id, approver_id))
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Approver not found")
+        await session.delete(row)
+        await session.commit()
+        return {"room_id": str(room_id), "user_or_agent_id": str(approver_id),
+                "revoked": True}
 
 
 # ---------------------------------------------------------------------------
