@@ -23,7 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bubu.agentworkspace.domain.model.AttachmentKind
@@ -112,9 +113,12 @@ fun OfficeScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isCompactPhone) {
-                        OutlinedButton(onClick = { showChannelDrawer = true }) {
+                        OutlinedButton(
+                            onClick = { showChannelDrawer = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
                             val label = selected?.let { (if (it.isDm) "DM " else "# ") + it.name } ?: "Pilih Channel"
-                            Text("☰ $label")
+                            Text("☰ $label", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (viewModel.canCreateChannel()) {
                             TextButton(onClick = onCreateChannel) { Text("+ Channel") }
@@ -125,7 +129,7 @@ fun OfficeScreen(
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }
-                    Spacer(Modifier.weight(1f))
+                    if (!isCompactPhone) Spacer(Modifier.weight(1f))
                     if (viewModel.canCreateChannel() && selected?.isDm != true) {
                         Button(
                             onClick = { showBroadcast = true },
@@ -201,7 +205,7 @@ fun OfficeScreen(
                     }
                 }
 
-                TabRow(selectedTabIndex = tab) {
+                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Chat") })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Tasks") })
                     Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Queue") })

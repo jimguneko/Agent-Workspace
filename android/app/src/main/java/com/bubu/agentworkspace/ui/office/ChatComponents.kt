@@ -203,14 +203,16 @@ fun StickyComposer(
                 modifier = Modifier.padding(start = 8.dp),
             ) { Text("Send") }
         }
-        Row {
-            TextButton(onClick = onAttachFile) { Text("📎 File") }
-            TextButton(onClick = onAttachTicket) { Text("🎫 Ticket") }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        ) {
+            TextButton(onClick = onAttachFile) { Text("📎 File", maxLines = 1) }
+            TextButton(onClick = onAttachTicket) { Text("🎫 Ticket", maxLines = 1) }
             // Smart Switch (v1.2 item 6): @-mention the agent with the
             // most remaining quota. The pick + its reason are shown as
             // a notice above the tabs by the ViewModel.
             onSmartSwitch?.let { switch ->
-                TextButton(onClick = switch) { Text("⚡ Smart Switch") }
+                TextButton(onClick = switch) { Text("⚡ Smart Switch", maxLines = 1) }
             }
             // v1 bug (docs/10 §4.1): + Task with blank text added an empty
             // "Attached:" row. Disabled until there is draft text to turn
@@ -222,7 +224,7 @@ fun StickyComposer(
                     }
                 },
                 enabled = text.isNotBlank(),
-            ) { Text("+ Task") }
+            ) { Text("+ Task", maxLines = 1) }
         }
     }
 }

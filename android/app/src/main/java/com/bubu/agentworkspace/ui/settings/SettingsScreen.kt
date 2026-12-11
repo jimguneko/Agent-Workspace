@@ -1,12 +1,14 @@
 package com.bubu.agentworkspace.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -77,8 +79,9 @@ fun SettingsScreen(
         briefingTime = prefs.briefingTimeWib
     }
 
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        modifier = modifier.padding(16.dp),
+        modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -124,12 +127,14 @@ fun SettingsScreen(
                         FilterChip(
                             selected = mode == "SOLO",
                             onClick = { mode = "SOLO" },
-                            label = { Text("Solo Mode (Local Room)") },
+                            label = { Text("Solo Mode", maxLines = 1) },
+                            modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = mode == "REMOTE",
                             onClick = { mode = "REMOTE" },
-                            label = { Text("Remote (Tailscale)") },
+                            label = { Text("Remote (Tailscale)", maxLines = 1) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                     if (mode == "REMOTE") {
@@ -381,6 +386,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 }
 

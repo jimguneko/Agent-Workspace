@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +49,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.DataStore
@@ -181,7 +185,20 @@ class MainActivity : FragmentActivity() {
             dataStore = dataStore,
         )
         setContent {
-            MaterialTheme {
+            // v1.2.1 readability (Master's phones 360-430dp + tablets):
+            // bodySmall was the de-facto body text at 12sp in 100+ places,
+            // labels went down to 11sp. Bump the small styles so nothing
+            // important renders below 12sp and body text is 14-15sp.
+            // All sizes stay in sp, so system font scaling still applies.
+            MaterialTheme(
+                typography = Typography(
+                    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+                    bodySmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+                    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 16.sp),
+                    labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                ),
+            ) {
                 // Language (v1.2 Group C item 16): apply the stored
                 // preference on every start and whenever it changes.
                 val language by LanguageSettings.languageFlow(dataStore)
@@ -477,7 +494,7 @@ private fun AppNav(
                         selected = currentRoute == item.route,
                         onClick = { navController.navigate(item.route) { launchSingleTop = true } },
                         icon = { Icon(rememberVectorPainter(item.icon), contentDescription = item.label) },
-                        label = { Text(item.label) },
+                        label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
             }

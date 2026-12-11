@@ -1,12 +1,15 @@
 package com.bubu.agentworkspace.ui.lock
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -60,8 +63,9 @@ fun LockSetupScreen(
     isIndonesian: Boolean = true,
 ) {
     var showPinForm by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(
-        modifier.fillMaxSize().padding(24.dp),
+        Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -90,7 +94,7 @@ fun LockSetupScreen(
             )
         } else {
             if (biometricAvailable) {
-                Button(onClick = onUseBiometric, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onUseBiometric, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(if (isIndonesian) "Pakai sidik jari / wajah" else "Use fingerprint / face")
                 }
                 Spacer(Modifier.height(8.dp))
@@ -106,13 +110,14 @@ fun LockSetupScreen(
             }
             OutlinedButton(
                 onClick = { showPinForm = true },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) { Text(if (isIndonesian) "Pakai PIN aplikasi saja" else "Use an app PIN instead") }
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onSkip) {
+            TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(if (isIndonesian) "Nanti saja" else "Not now")
             }
         }
+    }
     }
 }
 
@@ -173,7 +178,7 @@ fun PinCreateForm(
                     else -> onPinCreated(pin)
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text(if (isIndonesian) "Simpan PIN" else "Save PIN") }
         if (onCancel != null) {
             Spacer(Modifier.height(8.dp))
@@ -216,8 +221,9 @@ fun AppLockScreen(
         }
     }
 
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(
-        modifier.fillMaxSize().padding(24.dp),
+        Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -248,7 +254,7 @@ fun AppLockScreen(
                         onRequestBiometric { success ->
                             if (success) onUnlocked() else biometricFailed = true
                         }
-                    }) { Text(if (isIndonesian) "Coba lagi" else "Try again") }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (isIndonesian) "Coba lagi" else "Try again") }
                 } else {
                     Text(
                         if (isIndonesian) {
@@ -301,7 +307,7 @@ fun AppLockScreen(
                         }
                     },
                     enabled = pin.length >= AppLockManager.MIN_PIN_LENGTH,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text(if (isIndonesian) "Buka kunci" else "Unlock") }
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -320,9 +326,10 @@ fun AppLockScreen(
         }
         if (onCancel != null) {
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(if (isIndonesian) "Batal" else "Cancel")
             }
         }
+    }
     }
 }

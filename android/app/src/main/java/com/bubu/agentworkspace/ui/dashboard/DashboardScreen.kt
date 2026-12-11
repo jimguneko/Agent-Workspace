@@ -6,13 +6,17 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
@@ -86,7 +91,11 @@ fun DashboardScreen(
     var agentToDelete by remember { mutableStateOf<Agent?>(null) }
     var showBroadcast by remember { mutableStateOf(false) }
 
-    LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
+    LazyColumn(
+        Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         item {
             Text("Agent Workspace", style = MaterialTheme.typography.headlineSmall)
             Text("Design by Jimmy x Muse", style = MaterialTheme.typography.bodySmall)
@@ -98,24 +107,53 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(onClick = { viewModel.refresh() }) { Text("Refresh") }
+                OutlinedButton(onClick = { viewModel.refresh() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh", maxLines = 1) }
             }
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { viewModel.smartSwitch() }) { Text("Smart Switch") }
-                Button(
-                    onClick = { showAdd = true },
-                    enabled = agents.size < DashboardViewModel.MAX_AGENTS,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(if (isIndonesian) "+ Tambah Akun" else "Add Account")
-                }
-                OutlinedButton(
-                    onClick = { showBroadcast = true },
-                    enabled = agents.isNotEmpty(),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Broadcast")
+            // v1.2.1: on phones (<600dp) the three actions stack so no
+            // label clips at 360dp; on tablets they share one row.
+            // All buttons get a 48dp minimum touch target.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 600.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { showAdd = true },
+                            enabled = agents.size < DashboardViewModel.MAX_AGENTS,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Text(if (isIndonesian) "+ Tambah Akun" else "Add Account", maxLines = 1)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.smartSwitch() },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) { Text("Smart Switch", maxLines = 1) }
+                            OutlinedButton(
+                                onClick = { showBroadcast = true },
+                                enabled = agents.isNotEmpty(),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) { Text("Broadcast", maxLines = 1) }
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { viewModel.smartSwitch() },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Smart Switch", maxLines = 1) }
+                        Button(
+                            onClick = { showAdd = true },
+                            enabled = agents.size < DashboardViewModel.MAX_AGENTS,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(if (isIndonesian) "+ Tambah Akun" else "Add Account", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { showBroadcast = true },
+                            enabled = agents.isNotEmpty(),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) { Text("Broadcast", maxLines = 1) }
+                    }
                 }
             }
             if (agents.size >= DashboardViewModel.MAX_AGENTS) {
@@ -168,6 +206,7 @@ fun DashboardScreen(
                 )
             }
         }
+    }
     }
 
     if (showAdd) {
@@ -281,11 +320,11 @@ private fun AgentCard(
                     avatarUri = agent.avatarUri,
                     name = agent.name,
                     provider = agent.provider,
-                    size = 36.dp,
+                    size = 40.dp,
                 )
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(agent.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text(agent.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (isSmartPick) {
                             Text(
                                 "★ Smart pick",
@@ -302,12 +341,12 @@ private fun AgentCard(
                         }
                         if (agent.isModerator) {
                             Spacer(Modifier.width(6.dp))
-                            Text("• MODERATOR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("• MODERATOR", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                         }
                     }
-                    Text(agent.emailOrId, style = MaterialTheme.typography.bodySmall)
+                    Text(agent.emailOrId, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (agent.rolePrompt.isNotBlank()) {
-                        Text(agent.rolePrompt, style = MaterialTheme.typography.bodySmall)
+                        Text(agent.rolePrompt, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Text(
                         "${agent.provider} • ${agent.status} • " +
@@ -346,17 +385,17 @@ private fun AgentCard(
             Spacer(Modifier.height(8.dp))
             // Two compact rows so narrow phone screens never clip buttons.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onOpen, modifier = Modifier.weight(1f)) { Text("Detail") }
-                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f)) { Text("Edit / Key") }
-                OutlinedButton(onClick = onPing, modifier = Modifier.weight(1f)) { Text("Ping") }
+                Button(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Detail", maxLines = 1) }
+                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Edit / Key", maxLines = 1) }
+                OutlinedButton(onClick = onPing, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Ping", maxLines = 1) }
             }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onLogout, enabled = agent.hasApiKey, modifier = Modifier.weight(1f)) {
-                    Text("Logout Key")
+                OutlinedButton(onClick = onLogout, enabled = agent.hasApiKey, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text("Logout Key", maxLines = 1)
                 }
-                OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
-                    Text("Delete")
+                OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text("Delete", maxLines = 1)
                 }
             }
         }

@@ -1,12 +1,14 @@
 package com.bubu.agentworkspace.ui.session
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
@@ -26,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.domain.model.Agent
 import com.bubu.agentworkspace.domain.model.KeepAlive
@@ -57,13 +60,14 @@ fun SessionScreen(
     onSwitchToPin: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.padding(16.dp)) {
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(16.dp)) {
         Text("Session", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("App lock", style = MaterialTheme.typography.titleMedium)
+                    Text("App lock", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Switch(
                         checked = lockEnabled,
                         onCheckedChange = { onLockToggle?.invoke(it) },
@@ -82,7 +86,7 @@ fun SessionScreen(
                 )
                 if (lockEnabled) {
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column {
                         if (lockMethodLabel == "PIN") {
                             androidx.compose.material3.TextButton(onClick = { onChangePin?.invoke() }) { Text("Change PIN") }
                             if (biometricAvailable) {
@@ -100,7 +104,7 @@ fun SessionScreen(
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("Keep-alive (global)", style = MaterialTheme.typography.titleMedium)
+                    Text("Keep-alive (global)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Switch(checked = globalEnabled, onCheckedChange = { onGlobalChange(it, if (it) 15 else 0) })
                 }
                 if (globalEnabled) {
@@ -127,7 +131,7 @@ fun SessionScreen(
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text("${agent.name} — ${agent.status}", style = MaterialTheme.typography.titleMedium)
+                            Text("${agent.name} — ${agent.status}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Switch(
                                 checked = agent.keepAliveEnabled,
                                 enabled = globalEnabled,
@@ -145,6 +149,7 @@ fun SessionScreen(
                 }
             }
         }
+    }
     }
 }
 
