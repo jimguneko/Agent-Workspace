@@ -24,6 +24,8 @@ import com.bubu.agentworkspace.data.local.entity.RoomEntity
 import com.bubu.agentworkspace.di.AdapterRegistry
 import com.bubu.agentworkspace.security.ApiKeyStore
 import com.bubu.agentworkspace.service.BriefingWorker
+import com.bubu.agentworkspace.ui.wallpaper.WallpaperSettings
+import com.bubu.agentworkspace.ui.wallpaper.Wallpapers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -47,6 +49,8 @@ data class SettingsPrefs(
     val remoteRoomId: String = "",
     val briefingEnabled: Boolean = true,
     val briefingTimeWib: String = "08:00",
+    val wallpaperId: Int = Wallpapers.DEFAULT_ID,
+    val wallpaperOpacity: Float = Wallpapers.DEFAULT_OPACITY,
 )
 data class BriefingRow(
     val roomId: String,
@@ -94,6 +98,9 @@ class SettingsViewModel @Inject constructor(
                 remoteRoomId = p[KEY_REMOTE_ROOM] ?: "",
                 briefingEnabled = (p[KEY_BRIEFING_ENABLED] ?: "true") == "true",
                 briefingTimeWib = p[KEY_BRIEFING_TIME] ?: "08:00",
+                wallpaperId = p[WallpaperSettings.KEY_WALLPAPER_ID] ?: Wallpapers.DEFAULT_ID,
+                wallpaperOpacity = (p[WallpaperSettings.KEY_WALLPAPER_OPACITY]
+                    ?: Wallpapers.DEFAULT_OPACITY).coerceIn(0f, Wallpapers.MAX_OPACITY),
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsPrefs())
@@ -162,6 +169,15 @@ class SettingsViewModel @Inject constructor(
             _state.value = _state.value.copy(notice = "Language set to $lang")
             _statusMessage.value = if (lang == "id") "Bahasa diubah ke Indonesia" else "Language switched to English"
         }
+    }
+
+    /** Wallpaper latar (v1.2.2): id 0 = tanpa wallpaper, 1..20 pilihan. */
+    fun setWallpaper(id: Int) {
+        viewModelScope.launch { WallpaperSettings.setId(dataStore, id) }
+    }
+
+    fun setWallpaperOpacity(opacity: Float) {
+        viewModelScope.launch { WallpaperSettings.setOpacity(dataStore, opacity) }
     }
 
     fun setNotebookAiAppendDefault(allowed: Boolean) {

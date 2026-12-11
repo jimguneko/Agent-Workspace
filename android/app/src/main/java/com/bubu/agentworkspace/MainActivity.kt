@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +116,7 @@ import com.bubu.agentworkspace.ui.settings.SettingsScreen
 import com.bubu.agentworkspace.ui.settings.SettingsViewModel
 import com.bubu.agentworkspace.ui.settings.SkillsScreen
 import com.bubu.agentworkspace.ui.settings.SkillsViewModel
+import com.bubu.agentworkspace.ui.wallpaper.WallpaperBackground
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
@@ -204,11 +206,15 @@ class MainActivity : FragmentActivity() {
                 val language by LanguageSettings.languageFlow(dataStore)
                     .collectAsState(initial = LanguageSettings.SYSTEM)
                 LaunchedEffect(language) { LanguageSettings.apply(language) }
-                AppLockGate(
-                    appLock = appLock,
-                    onRequestBiometric = ::requestBiometricAuth,
-                    deps = deps,
-                )
+                // v1.2.2: wallpaper samar di belakang SEMUA layar
+                // (App Lock + 5 tab), pilihan + opacity di Settings.
+                WallpaperBackground(dataStore) {
+                    AppLockGate(
+                        appLock = appLock,
+                        onRequestBiometric = ::requestBiometricAuth,
+                        deps = deps,
+                    )
+                }
             }
         }
     }
@@ -329,7 +335,7 @@ private fun AppLockGate(
         if (gate == Gate.Unlocked) {
             when (overlay) {
                 LockOverlay.None -> {}
-                LockOverlay.Setup -> Surface(Modifier.fillMaxSize()) {
+                LockOverlay.Setup -> Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                     LockSetupScreen(
                         isIndonesian = isId,
                         biometricAvailable = biometricAvailable,
@@ -342,7 +348,7 @@ private fun AppLockGate(
                         onSkip = { overlay = LockOverlay.None },
                     )
                 }
-                LockOverlay.VerifyDisable -> Surface(Modifier.fillMaxSize()) {
+                LockOverlay.VerifyDisable -> Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                     AppLockScreen(
                         isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
@@ -352,7 +358,7 @@ private fun AppLockGate(
                         onCancel = { overlay = LockOverlay.None },
                     )
                 }
-                LockOverlay.VerifyChangePin -> Surface(Modifier.fillMaxSize()) {
+                LockOverlay.VerifyChangePin -> Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                     AppLockScreen(
                         isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
@@ -362,7 +368,7 @@ private fun AppLockGate(
                         onCancel = { overlay = LockOverlay.None },
                     )
                 }
-                LockOverlay.ChangePinForm -> Surface(Modifier.fillMaxSize()) {
+                LockOverlay.ChangePinForm -> Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                     Column(Modifier.fillMaxSize().padding(24.dp)) {
                         PinCreateForm(
                             title = if (isId) "Atur PIN aplikasi baru" else "Set a new app PIN",
@@ -374,7 +380,7 @@ private fun AppLockGate(
                         )
                     }
                 }
-                LockOverlay.VerifyToBiometric -> Surface(Modifier.fillMaxSize()) {
+                LockOverlay.VerifyToBiometric -> Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                     AppLockScreen(
                         isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
@@ -384,7 +390,7 @@ private fun AppLockGate(
                         onCancel = { overlay = LockOverlay.None },
                     )
                 }
-                LockOverlay.VerifyToPin -> Surface(Modifier.fillMaxSize()) {
+                LockOverlay.VerifyToPin -> Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                     AppLockScreen(
                         isIndonesian = isId,
                         method = lockState?.method ?: LockMethod.PIN,
@@ -477,6 +483,7 @@ private fun AppNav(
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             val backStackEntry by navController.currentBackStackEntryAsState()
@@ -488,7 +495,7 @@ private fun AppNav(
                 NavItem("session", stringResource(R.string.nav_session), Icons.Filled.Lock),
                 NavItem("settings", stringResource(R.string.nav_settings), Icons.Filled.Settings),
             )
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) {
                 items.forEach { item ->
                     NavigationBarItem(
                         selected = currentRoute == item.route,

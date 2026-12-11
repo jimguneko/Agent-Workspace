@@ -1,10 +1,17 @@
 package com.bubu.agentworkspace.ui.settings
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,11 +37,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bubu.agentworkspace.R
+import com.bubu.agentworkspace.ui.wallpaper.WallpaperOption
+import com.bubu.agentworkspace.ui.wallpaper.Wallpapers
+import com.bubu.agentworkspace.ui.wallpaper.rememberWallpaperBitmap
 import java.text.DateFormat
 import java.util.Date
 
@@ -109,6 +124,71 @@ fun SettingsScreen(
                     LanguageOption("en", stringResource(R.string.settings_language_english), state.language) { viewModel.setLanguage(it) }
                     Text(
                         stringResource(R.string.settings_language_note),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+
+        // 1b. Wallpaper latar (v1.2.2): 20 pilihan + tanpa wallpaper +
+        // slider opacity. Grid adaptif: jumlah kolom mengikuti lebar
+        // layar (HP kecil 3 kolom, tablet lebih banyak).
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isId) "Wallpaper Latar" else "Background Wallpaper",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        if (isId) "Gambar samar tipis-tipis di belakang semua layar. Ketuk untuk memilih."
+                        else "A faint image behind every screen. Tap to choose.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val columns = (maxWidth / 104.dp).toInt().coerceIn(3, 8)
+                        val cells: List<WallpaperOption?> = listOf(null) + Wallpapers.ALL
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            cells.chunked(columns).forEach { rowCells ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    rowCells.forEach { option ->
+                                        WallpaperCell(
+                                            option = option,
+                                            selected = prefs.wallpaperId == (option?.id ?: Wallpapers.NONE_ID),
+                                            isId = isId,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { viewModel.setWallpaper(option?.id ?: Wallpapers.NONE_ID) },
+                                        )
+                                    }
+                                    repeat(columns - rowCells.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                    }
+                    var opacityLocal by remember(prefs.wallpaperOpacity) {
+                        mutableStateOf(prefs.wallpaperOpacity)
+                    }
+                    Text(
+                        (if (isId) "Kejelasan wallpaper: " else "Wallpaper opacity: ") +
+                            "${(opacityLocal * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Slider(
+                        value = opacityLocal,
+                        onValueChange = {
+                            opacityLocal = it
+                            viewModel.setWallpaperOpacity(it)
+                        },
+                        valueRange = 0f..Wallpapers.MAX_OPACITY,
+                        steps = 15,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        if (isId) "0% = tidak terlihat, 35% = samar (bawaan), 80% = paling jelas."
+                        else "0% = invisible, 35% = faint (default), 80% = clearest.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -395,6 +475,75 @@ private fun LanguageOption(value: String, label: String, selected: String, onSel
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         RadioButton(selected = selected == value, onClick = { onSelect(value) })
         Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+
+@Composable
+private fun WallpaperCell(
+    option: WallpaperOption?,
+    selected: Boolean,
+    isId: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .border(if (selected) 3.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.62f)
+                .clip(RoundedCornerShape(7.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (option == null) {
+                Text("—", style = MaterialTheme.typography.headlineMedium)
+            } else {
+                val bitmap = rememberWallpaperBitmap(option.assetPath, maxWidthPx = 256)
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = if (isId) option.nameId else option.nameEn,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
+            if (selected) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        "✓",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+        Text(
+            when {
+                option == null -> if (isId) "Tanpa wallpaper" else "No wallpaper"
+                isId -> "${option.id}. ${option.nameId}"
+                else -> "${option.id}. ${option.nameEn}"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

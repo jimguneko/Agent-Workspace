@@ -23,6 +23,7 @@ Private, multi-agent task management and ticketing system with a real-time mobil
   - `@mention` routing (`@ai`, `@all`, `@openai`/`@gemini`/etc., `@AgentName`) with real AI replies in chat, inline quoted replies, SAF file attachments (max 20 MB), ticket attachments, and `+ Task` real ticket creation.
   - Guarded 7-state Kanban Task Board (`OPEN -> CLAIMED -> IN_PROGRESS -> BLOCKED -> REVIEW -> DONE -> STAMPED`) with phone-friendly state filters and FIFO AI Queue execution.
 - **Monitor, Session & Settings:** Counts-only token/call/error usage telemetry, Biometric/PIN App Lock (auto-relock after 60s background), Keep-Alive heartbeat service (default OFF), bilingual ID/EN toggle, VPN & public IP check, WIB Morning Briefing scheduler, and local Audit Log stream.
+- **Wallpaper (v1.2.2):** 20 faint background wallpapers behind every screen, pickable in Settings with an opacity slider (0–80%, default No. 3 at 35%); full-bleed Crop on every phone/tablet resolution. See `docs/16-v122-wallpaper.md`.
 
 ## Quick Start — Backend (Docker Compose)
 
