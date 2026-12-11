@@ -78,6 +78,7 @@ fun OfficeScreen(
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Queue") })
                 Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Knowledge") })
                 Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text("Collab") })
+                Tab(selected = tab == 5, onClick = { tab = 5 }, text = { Text("Polls") })
             }
             when (tab) {
                 0 -> Column(Modifier.weight(1f)) {
@@ -158,6 +159,18 @@ fun OfficeScreen(
                         collaborationViewModel.load(selected?.id)
                     }
                     CollaborationScreen(viewModel = collaborationViewModel, modifier = Modifier.weight(1f))
+                }
+                5 -> {
+                    // v1.2 item 11 (Group B): polls.
+                    val pollViewModel: PollViewModel = hiltViewModel()
+                    LaunchedEffect(selected?.id) {
+                        pollViewModel.load(selected?.id, state.currentUserId)
+                    }
+                    PollScreen(
+                        viewModel = pollViewModel,
+                        canClose = state.currentRole == Role.ADMIN || state.currentRole == Role.MODERATOR,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

@@ -395,6 +395,56 @@ build on Group A's remote commits.
   response key set). Suite total now **47 discoverable + 8
   standalone = 55 passing** (was 48).
 
+## Item 11 — Polling — Done
+
+- Domain model: `domain/model/Poll.kt` — `Poll` (question, 2–5
+  options, optional `closesAtMillis`, status OPEN/CLOSED,
+  `isClosed()` covers both explicit close and past `closesAt`),
+  `PollVote`, `PollTally` (counts + percent, 0 when no votes),
+  `parseVoteIndex` ("VOTE:<n>" is 1-based in the reply, converted
+  to a 0-based index; null when invalid), `validatePoll`.
+- Room v5: `PollEntity` / `PollVoteEntity`
+  (`data/local/entity/PollEntity.kt`, PK `(pollId, voterId)` — one
+  vote per voter, REPLACE = changeable until close) + `PollDao`
+  (`data/local/dao/PollDao.kt`) + `MIGRATION_4_5`
+  (`data/local/AppDatabase.kt`, version 5, explicit migration).
+- Use case: `domain/usecase/PollUseCase.kt` — create (validated),
+  human vote (rejected `poll_closed` after close, `bad_option`
+  out of range), `askAgentToVote` (dispatches via AgentDispatch
+  with a prompt asking for exactly "VOTE:<n>"; NoAdapter /
+  Unparseable record NO vote, never an invented one), close
+  (read-only after). Audited: `poll.created` / `poll.vote` /
+  `poll.agent_vote` / `poll.closed` (ids only).
+- UI: `ui/office/PollScreen.kt` + `PollViewModel.kt` — "Polls" tab
+  in Office (`OfficeScreen.kt`, tab 5): create form (question + 5
+  option fields, first 2 required, optional "closes in … hours"),
+  poll cards with per-option tally bars (count + percent), tap to
+  vote/change (✓ Voted marker), "Ask agent to vote" dropdown +
+  Ask button (result shown as a notice, incl. the no-adapter /
+  unparseable cases), agent votes listed by name, Close button
+  (Admin/Moderator only). Closed polls render read-only.
+- Backend: `backend/app/core/poll_rules.py` (pure validation +
+  `parse_vote_index` + `tally` + `is_closed`),
+  `backend/app/models/polls.py` (`polls` / `poll_votes`,
+  UNIQUE (poll_id, voter_id)), `backend/app/api/polls.py` — 6
+  routes, default-deny: POST/GET `/rooms/{room_id}/polls`, GET
+  `/polls/{id}` (poll + live tally + votes), POST
+  `/polls/{id}/vote` (human, upsert, 409 when closed), POST
+  `/polls/{id}/agent-vote` (aw_... token only — human token is
+  403; the voter is always the token's own agent id; accepts
+  `option_index` or a raw `reply_text` "VOTE:<n>", 400 when the
+  reply carries no valid vote), POST `/polls/{id}/close`
+  (Admin/Moderator). Registered in `backend/app/main.py`
+  (router + models + session-factory seam). SQL:
+  `database/migrations/006_v12_polls.sql`.
+- Backend tests: `backend/tests/test_polls.py` — 12 tests (4 pure
+  rules + 8 API: 401 on all 6 endpoints, 404 unknown room/poll,
+  400 bad create/out-of-range vote/invalid agent reply, human
+  vote once + changeable with tally [0,1,1] / 50%, agent vote via
+  token + raw "VOTE:3" + 403 for a human token, close 403 for
+  MEMBER / 200 for ADMIN then 409 votes after close). Suite total
+  now **59 discoverable + 8 standalone = 67 passing** (was 55).
+
 ## Group B — Push + Actions (per item)
 
 - Push 1 (item 5): commit `00faeb57cce3f6e3a326a31325d8b6b2203e65f4` (141 files),
@@ -415,7 +465,11 @@ build on Group A's remote commits.
   Run 16 (https://github.com/switchchange/Agent-Workspace/actions/runs/48706464408),
   job `149718790613` "Build Debug APK" — **completed success**.
 
-- Push 2 (item 6): commit TBD, run TBD.
+- Push 2 (item 6): commit `8ff44efa3d24caf0c788e9088b9c26846b69b830` (144 files),
+  run 17 (https://github.com/switchchange/Agent-Workspace/actions/runs/48707216643),
+  job `149721319334` "Build Debug APK" — **completed success**.
+
+- Push 3 (item 11): commit TBD, run TBD.
 
 ## Not verified / open (Group B — do not claim otherwise)
 

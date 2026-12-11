@@ -14,6 +14,7 @@ import com.bubu.agentworkspace.data.local.dao.CollaborationDao
 import com.bubu.agentworkspace.data.local.dao.JobQueueDao
 import com.bubu.agentworkspace.data.local.dao.KnowledgeDao
 import com.bubu.agentworkspace.data.local.dao.MessageDao
+import com.bubu.agentworkspace.data.local.dao.PollDao
 import com.bubu.agentworkspace.data.local.dao.RoomDao
 import com.bubu.agentworkspace.data.local.dao.TicketApproverDao
 import com.bubu.agentworkspace.data.local.dao.TicketDao
@@ -31,6 +32,8 @@ import com.bubu.agentworkspace.data.local.entity.JobQueueEntity
 import com.bubu.agentworkspace.data.local.entity.KnowledgeEntryEntity
 import com.bubu.agentworkspace.data.local.entity.MessageAckEntity
 import com.bubu.agentworkspace.data.local.entity.MessageEntity
+import com.bubu.agentworkspace.data.local.entity.PollEntity
+import com.bubu.agentworkspace.data.local.entity.PollVoteEntity
 import com.bubu.agentworkspace.data.local.entity.RoomApproverEntity
 import com.bubu.agentworkspace.data.local.entity.RoomEntity
 import com.bubu.agentworkspace.data.local.entity.TicketApproverEntity
@@ -47,6 +50,7 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
  *     (avg open→done stats). API keys are NOT stored here — they
  *     live in Android Keystore.
  * v4: Collaboration runs + steps (docs/13, Group B item 5).
+ * v5: Polls + poll votes (docs/13, Group B item 11).
  *
  * The migration is explicit (no destructive fallback): user data must
  * survive an update, same as the APK signing key must survive (docs/06).
@@ -71,8 +75,10 @@ import com.bubu.agentworkspace.data.local.entity.UserEntity
         AuditLogEntity::class,
         CollaborationRunEntity::class,
         CollaborationStepEntity::class,
+        PollEntity::class,
+        PollVoteEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -90,6 +96,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun briefingScheduleDao(): BriefingScheduleDao
     abstract fun auditLogDao(): AuditLogDao
     abstract fun collaborationDao(): CollaborationDao
+    abstract fun pollDao(): PollDao
 
     companion object {
         const val DATABASE_NAME = "agent_workspace.db"
@@ -232,6 +239,30 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_collaboration_steps_runId` ON `collaboration_steps` (`runId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_collaboration_steps_createdAtMillis` ON `collaboration_steps` (`createdAtMillis`)")
+            }
+        }
+
+        /** v4 -> v5: polls + poll votes (docs/13, Group B item 11). */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `polls` (" +
+                        "`id` TEXT NOT NULL, `roomId` TEXT NOT NULL, `question` TEXT NOT NULL, " +
+                        "`optionsJoined` TEXT NOT NULL, `createdById` TEXT NOT NULL, " +
+                        "`closesAtMillis` INTEGER, `status` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`roomId`) REFERENCES `rooms`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_polls_roomId` ON `polls` (`roomId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_polls_createdAtMillis` ON `polls` (`createdAtMillis`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `poll_votes` (" +
+                        "`pollId` TEXT NOT NULL, `voterId` TEXT NOT NULL, `voterType` TEXT NOT NULL, " +
+                        "`optionIndex` INTEGER NOT NULL, `votedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`pollId`, `voterId`), " +
+                        "FOREIGN KEY(`pollId`) REFERENCES `polls`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_poll_votes_pollId` ON `poll_votes` (`pollId`)")
             }
         }
     }
