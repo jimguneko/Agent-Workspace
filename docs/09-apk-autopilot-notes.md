@@ -181,6 +181,45 @@ menghalangi tinggal token GitHub untuk push + build pertama di Actions.
   terpasang `com.bubu.agentworkspace.debug`, BUKAN release. Release
   (tanpa suffix, keystore sama v1/v2/v3) belum dibuat.
 
+## 7. v1.1 — App Lock + Storage Permissions (11 Des 2026 ~07:56 WIB)
+
+Desain lengkap: `docs/11-app-lock-storage-permissions.md`.
+Isi: kunci aplikasi (biometrik fingerprint/face + fallback PIN/pola/
+password sistem, atau PIN aplikasi 4–6 digit hash PBKDF2 + lockout
+5x/15 mnt, re-lock 60 detik idle, toggle di Session wajib re-auth),
+izin storage per versi Android (READ_EXTERNAL_STORAGE maxSdk 32,
+READ_MEDIA_* API 33+, READ_MEDIA_VISUAL_USER_SELECTED API 34+,
+tanpa MANAGE_EXTERNAL_STORAGE / WRITE_EXTERNAL_STORAGE),
+file picker SAF sungguhan (OpenDocument, 20 MB, by reference),
+ticket picker dari tiket yang ada, + Task disabled saat teks kosong
+(bug "Attached:" kosong v1 diperbaiki).
+
+- **Run 8 GAGAL:** https://github.com/switchchange/Agent-Workspace/actions/runs/48684333890
+  — commit `326f32e`, 6 error Kotlin di `MainActivity.kt`: `setContent`
+  dan `dp` belum di-import setelah pindah ke FragmentActivity, dan
+  smart-cast `lockState` (delegated property) tidak mungkin.
+  Log dibaca lewat helper `github_api.py logs` — perintah itu sempat
+  rusak (http.client → SSL WRONG_VERSION_NUMBER lewat proxy VM);
+  diperbaiki ke urllib (seperti `download`), dan log job ternyata
+  plain text, bukan zip.
+- **Run 9 SUKSES:** https://github.com/switchchange/Agent-Workspace/actions/runs/48685283111
+  — completed success, commit `e79a973`
+- Artifact: `agent-workspace-debug-apk` id `16474407555`,
+  18.840.908 bytes (zip), dibuat 2026-12-11T00:55:28Z,
+  berlaku sampai 10 Jan 2027
+- APK lokal: `build/app-debug.apk` (v1.1, **menimpa APK v1.0** di path
+  yang sama), 65 MB, 975 entries, AndroidManifest + 15 dex.
+  Zip v1.1 tersimpan terpisah: `build/agent-workspace-debug-apk-v11.zip`
+  (zip v1.0 lama tetap ada: `build/agent-workspace-debug-apk.zip`).
+- Verifikasi marker di APK (dex + manifest biner UTF-16): `AppLockManager`,
+  `BiometricPrompt`, "Lock Agent Workspace", `READ_MEDIA_VISUAL_USER_SELECTED`,
+  `OpenDocument`, `PBKDF2WithHmacSHA256`, `app_lock_pin_hash`,
+  "No tickets yet", "Use fingerprint", semua izin manifest, package
+  `com.bubu.agentworkspace`, versionName `1.1.0` — semua ADA.
+- Belum terverifikasi di HP sungguhan: prompt biometrik, setup PIN
+  pertama, lockout, re-lock 60 detik, picker SAF, partial-access
+  Android 14+. Uji di HP Master adalah verifikasi sesungguhnya.
+
 ## 6. Keamanan (kebijakan signing key, docs/06)
 
 - Keystore release **BELUM dibuat** — sengaja, Debug tidak butuhnya.
