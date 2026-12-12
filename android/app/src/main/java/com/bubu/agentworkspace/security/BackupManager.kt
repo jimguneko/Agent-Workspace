@@ -122,10 +122,23 @@ class BackupManager @Inject constructor(
                 val parts = raw.trim().split(":")
                 if (parts.size != 3) return null
                 val port = parts[1].toIntOrNull() ?: return null
+                if (port !in 1..65535) return null
                 if (parts[0].isBlank() || parts[2].length < 8) return null
                 return LanOffer(parts[0], port, parts[2])
             }
         }
+    }
+
+    private fun readBoundedToken(input: java.io.InputStream, maxBytes: Int = 256): String {
+        val buf = java.io.ByteArrayOutputStream()
+        var count = 0
+        while (count < maxBytes) {
+            val b = input.read()
+            if (b == -1 || b == '\n'.code) break
+            if (b != '\r'.code) buf.write(b)
+            count++
+        }
+        return buf.toString(Charsets.UTF_8.name()).trim()
     }
 
     fun localIpv4(): String? = runCatching {
@@ -145,6 +158,7 @@ class BackupManager @Inject constructor(
             val host = localIpv4() ?: return@withContext false
             val token = ByteArray(9).also { SecureRandom().nextBytes(it) }
                 .joinToString("") { "%02x".format(it) }
+            val expectedBytes = token.toByteArray(Charsets.UTF_8)
             ServerSocket(0).use { server ->
                 server.soTimeout = LAN_TIMEOUT_MS.toInt()
                 onOffer(LanOffer(host, server.localPort, token))
@@ -157,9 +171,9 @@ class BackupManager @Inject constructor(
                     }
                     socket.use { s ->
                         s.soTimeout = 15_000
-                        val reader = s.getInputStream().bufferedReader()
-                        val line = reader.readLine()?.trim().orEmpty()
-                        if (line == token) {
+                        val line = readBoundedToken(s.getInputStream())
+                        val receivedBytes = line.toByteArray(Charsets.UTF_8)
+                        if (java.security.MessageDigest.isEqual(receivedBytes, expectedBytes)) {
                             val out = s.getOutputStream()
                             out.write(bundle)
                             out.flush()
