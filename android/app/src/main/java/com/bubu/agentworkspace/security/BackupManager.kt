@@ -40,6 +40,7 @@ import org.json.JSONObject
 class BackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val apiKeyStore: ApiKeyStore,
+    private val appDatabase: AppDatabase,
 ) {
     companion object {
         private const val MAGIC = "AWBK1"
@@ -49,7 +50,11 @@ class BackupManager @Inject constructor(
 
     private fun deriveKey(passphrase: String, salt: ByteArray): SecretKeySpec {
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, 256)
-        val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val bytes = try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
         return SecretKeySpec(bytes, "AES")
     }
 
@@ -57,13 +62,11 @@ class BackupManager @Inject constructor(
     suspend fun exportEncrypted(passphrase: String): ByteArray = withContext(Dispatchers.IO) {
         require(passphrase.length >= 8) { "passphrase_too_short" }
         val dbFile = context.getDatabasePath(AppDatabase.DATABASE_NAME)
-        // Flush WAL so the copied file is complete.
+        // Flush WAL via Room's live writable connection so the copied DB file is complete.
         runCatching {
-            val db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                dbFile.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
-            )
-            db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-            db.close()
+            appDatabase.openHelper.writableDatabase
+                .query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .use { it.moveToFirst() }
         }
         val bundle = JSONObject()
             .put("format", 1)
@@ -78,9 +81,9 @@ class BackupManager @Inject constructor(
     }
 
     /**
-     * Decrypt + restore. Replaces the Room DB file and re-encrypts every
-     * secret into THIS device's Keystore. Returns secret count.
-     * App should be restarted after a successful import.
+     * Decrypt + restore. Closes the active Room connection, replaces the DB file,
+     * and re-encrypts every secret into THIS device's Keystore. Returns secret count.
+     * App must be restarted after a successful import (caller must not write to Room afterwards).
      */
     suspend fun importEncrypted(data: ByteArray, passphrase: String): Int = withContext(Dispatchers.IO) {
         val magic = MAGIC.toByteArray()
@@ -100,6 +103,8 @@ class BackupManager @Inject constructor(
         val dbBytes = Base64.decode(bundle.getString("dbBase64"), Base64.NO_WRAP)
         val dbFile = context.getDatabasePath(AppDatabase.DATABASE_NAME)
         dbFile.parentFile?.mkdirs()
+        // Close the live Room instance before overwriting the underlying SQLite file.
+        runCatching { appDatabase.close() }
         // Remove WAL/SHM so the restored file is authoritative.
         File(dbFile.path + "-wal").delete()
         File(dbFile.path + "-shm").delete()

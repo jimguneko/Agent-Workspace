@@ -36,7 +36,7 @@
 
     <application
         android:name=".AgentWorkspaceApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Agent Workspace"
         android:supportsRtl="true"
